@@ -10,12 +10,13 @@ These are my personal notes and reference materials to help prepare for high-lev
 
 ## Contents
 
-| Section                                  | What it covers                                                                                                                  |
-|------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------|
-| [Fundamentals](./fundamentals/README.md) | Core building blocks: networking, reliability, caching, databases, distributed systems basics, capacity planning                |
-| [Advanced](./advanced/README.md)         | Deep dives and case studies: OAuth 2.0, multi-region replication, MapReduce, peer-to-peer networks, Kafka, PostgreSQL internals |
-| [Patterns](./patterns/README.md)         | Proven architectural patterns: structural, event-driven, distributed transaction, and resilience patterns                       |
-| [Examples](./examples/README.md)         | Worked high level design problems, applied end to end                                                                           |
+| Section                                               | What it covers                                                                                                   |
+|-------------------------------------------------------|------------------------------------------------------------------------------------------------------------------|
+| [Fundamentals](./01-fundamentals/README.md)           | Core building blocks: networking, reliability, caching, databases, distributed systems basics, capacity planning  |
+| [Advanced](./02-advanced/README.md)                   | Specialized topics: OAuth 2.0, multi-region replication, MapReduce, peer-to-peer networks, distributed file systems |
+| [Architecture](./03-architecture/README.md)           | Proven architectural patterns: structural, event-driven, distributed transaction, and resilience patterns         |
+| [Deep Dives](./04-deep-dives/README.md)               | In-depth technology internals: Kafka architecture, PostgreSQL internals                                           |
+| [Practice](./05-practice/README.md)                   | Worked high level design problems, applied end to end                                                             |
 
 ## Additional resources
 
