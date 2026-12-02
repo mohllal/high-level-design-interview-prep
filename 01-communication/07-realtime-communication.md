@@ -1,23 +1,19 @@
 ---
-title: "Real-time communication patterns"
+title: "Real-time communication"
 concepts:
-  - short-polling
   - long-polling
   - server-sent-events
   - websockets
-  - connection-heartbeat
-  - reconnect-backoff
-  - backpressure
   - connection-fanout
+  - connection-capacity-planning
 related:
   - 01-communication/05-communication-patterns.md
-  - 01-communication/03-http-versions.md
-  - 02-scalability-and-reliability/06-proxies.md
+  - 01-communication/04-http.md
   - 02-scalability-and-reliability/07-load-balancing.md
   - 05-messaging-and-processing/01-messaging-patterns.md
 ---
 
-# Real-time communication patterns
+# Real-time communication
 
 HTTP is request-response: the client asks, the server answers. That is a problem when only the server knows there is news. Real-time patterns are the four ways to bridge that gap:
 
@@ -37,6 +33,24 @@ They form a ladder: each step lowers update latency and per-message overhead, an
 | SSE           | Server push   | Persistent      | Near-immediate     | One open connection    | Native (`EventSource`) |
 | WebSockets    | Bidirectional | Persistent      | Near-immediate     | One open connection    | Native (`WebSocket`)   |
 
+The same scenario under each pattern: the server has two events to deliver, at `t = 3s` and `t = 7s`, and the client polls every 5 seconds.
+
+```plaintext
+time (s)        0    1    2    3    4    5    6    7    8    9   10
+events               .         E1                  E2
+
+short polling   req->empty          req->E1 (2s late)       req->E2 (3s late)
+                |-----------------------|-----------------------|
+long polling    req.........held........E1 req.......held......E2 req...
+                                        ^ delivered at once     ^ delivered at once
+SSE             GET /events ======== open stream ======================>
+                                        E1 pushed               E2 pushed
+WebSockets      upgrade ============= open, both directions ============>
+                          client msg -> E1 pushed     <- client msg  E2 pushed
+```
+
+Short polling pays for every interval whether or not anything happened. Long polling pays one request per delivered event. SSE and WebSockets pay once for the connection and then almost nothing per event.
+
 ## Short polling
 
 The client sends an HTTP request on a fixed interval (for example, every 2-5 seconds).
@@ -49,7 +63,7 @@ How it works:
 
 **Pros:**
 
-- Easiest to implement, debug, and cache; every request is an ordinary stateless HTTP call
+- Easiest to implement, debug, and cache, since every request is an ordinary stateless HTTP call
 - Works through any proxy, firewall, or corporate network that allows HTTP
 - No server-side connection state, so any instance can serve any poll
 
@@ -76,7 +90,7 @@ How it works:
 
 **Pros:**
 
-- Near-immediate delivery without a new protocol; it is still plain HTTP
+- Near-immediate delivery without a new protocol. It is still plain HTTP
 - Far fewer empty responses than short polling
 - Degrades gracefully: a timeout looks like an ordinary slow request
 
@@ -107,9 +121,9 @@ How it works:
 
 **Cons:**
 
-- One-way only; client-to-server actions still go over normal HTTP requests
+- One-way only. Client-to-server actions still go over normal HTTP requests
 - Text only (UTF-8), so binary payloads must be encoded, for example as base64
-- Over HTTP/1.1 a browser allows only about six connections per origin, and an open stream occupies one of them. HTTP/2 multiplexing removes that limit, so serve SSE over HTTP/2 where possible (see [HTTP Versions](./03-http-versions.md))
+- Over HTTP/1.1 a browser allows only about six connections per origin, and an open stream occupies one of them. HTTP/2 multiplexing removes that limit, so serve SSE over HTTP/2 where possible (see [HTTP Versions](./04-http.md))
 - Intermediaries that buffer responses will hold events back, so buffering must be disabled on the path
 
 **Best fit:** Live dashboards, price tickers, notification feeds, progress and log streams, LLM token streaming. Any case where the server does the talking and the client occasionally acts through REST.
@@ -133,12 +147,30 @@ How it works:
 
 **Cons:**
 
-- No automatic reconnection, no resume, and no message acknowledgement; you build all of it
+- No automatic reconnection, no resume, and no message acknowledgement. You build all of it
 - The connection is stateful, so scaling requires sticky routing or a shared fan-out layer, and deploys drop every live connection
 - HTTP semantics are gone after the upgrade: no per-message caching, status codes, or standard retry behavior
 - Some corporate proxies still block or mangle the upgrade
 
 **Best fit:** Chat, collaborative editing, multiplayer games, trading interfaces, anything with frequent client-initiated messages.
+
+## Beyond the four
+
+Two newer options come up when the question is about media or very low latency.
+
+### WebRTC
+
+WebRTC carries browser-to-browser audio, video, and data channels **peer to peer** over UDP, rather than through your servers.
+
+The server's role shrinks to **signaling**, which means exchanging connection offers, usually over a WebSocket. It also runs STUN and TURN servers for getting through NATs, the same machinery described in [peer-to-peer networks](./08-peer-to-peer-networks.md#connectivity-and-nat-traversal).
+
+Group calls beyond a handful of participants route through a selective forwarding unit (SFU) server instead of a full mesh, because each peer's upload bandwidth runs out. This is the answer for video calling, not WebSockets.
+
+### WebTransport
+
+WebTransport is a browser API over HTTP/3 (QUIC) that offers multiple independent streams and unreliable datagrams. It removes TCP head-of-line blocking from real-time traffic, which matters for games and live media.
+
+Support is still uneven, so treat it as an option to mention, with WebSockets as the fallback.
 
 ## How to choose
 
@@ -194,18 +226,38 @@ graph TD
 
 See [Pub/Sub](../05-messaging-and-processing/01-messaging-patterns.md#topics-and-subscriptions) for the fan-out model and [Load Balancing](../02-scalability-and-reliability/07-load-balancing.md) for connection-aware routing.
 
+### A capacity estimate
+
+A worked example for a chat or notification service with **1 million concurrent connections**. The per-connection figure is an assumption to state out loud and then measure, since it depends heavily on the runtime and buffer settings.
+
+```plaintext
+memory per idle connection      ~20 KB   (kernel socket buffers + application state)
+connections                     1,000,000
+memory for connections          1,000,000 x 20 KB  =  ~20 GB across the fleet
+
+connections per node            50,000   (a conservative target for one event-loop process)
+nodes needed                    1,000,000 / 50,000 = 20 nodes
+headroom for a node failure     +1 or 2 nodes, plus room for the reconnect spike
+
+messages: 1 msg / user / minute 1,000,000 / 60 = ~17,000 msgs/s delivered
+fan-out: group of 50 users      one sent message becomes 50 deliveries,
+                                so plan backplane throughput on deliveries, not sends
+```
+
+Two things this makes visible: the fleet is sized by **connection count and memory**, not CPU, and the expensive event is not steady state but a **node restart**, when its 50,000 clients reconnect to the others within seconds.
+
 Related scaling notes:
 
-- Balance on connection count, not request count; least-connections beats round robin when connections are long-lived
-- Sticky sessions keep a client on one node, but they make deploys and node loss more disruptive; a backplane is usually the better default
+- Balance on connection count, not request count. Least-connections beats round robin when connections are long-lived
+- Sticky sessions keep a client on one node, but they make deploys and node loss more disruptive. A backplane is usually the better default
 - Deploys and scale-in events disconnect everyone at once, so stagger restarts and add jitter to client reconnects
 
 ## Operational considerations
 
-- **Idle timeouts**: proxies, load balancers, and NAT devices close connections that look idle. Set the timeout above your heartbeat interval on every hop; see [Proxies](../02-scalability-and-reliability/06-proxies.md).
+- **Idle timeouts**: proxies, load balancers, and NAT devices close connections that look idle. Set the timeout above your heartbeat interval on every hop. See [Proxies](../02-scalability-and-reliability/06-proxies.md).
 - **Heartbeats**: send a periodic ping (a WebSocket ping frame, or an SSE comment line such as `: keep-alive`) so both sides detect a dead peer and intermediaries see traffic.
 - **Reconnect with backoff and jitter**: after a node restart, every client reconnects at once. Exponential backoff plus randomized jitter prevents the thundering herd.
-- **Resume, do not restart**: track a cursor or event ID per client so a reconnect replays only what was missed. SSE gives this with `Last-Event-ID`; WebSocket applications must implement it.
+- **Resume, do not restart**: track a cursor or event ID per client so a reconnect replays only what was missed. SSE gives this with `Last-Event-ID`, while WebSocket applications must implement it.
 - **Backpressure**: a slow client cannot drain its buffer. Bound the per-connection queue and choose a policy explicitly: drop intermediate updates, coalesce to the latest state, or disconnect the client. An unbounded buffer turns one slow client into an out-of-memory failure.
 - **Authentication and expiry**: a connection authenticated once can outlive its token. Re-authenticate periodically or cap connection lifetime, and remember that browsers cannot set headers on `EventSource` or `WebSocket` handshakes, so tokens travel as cookies, query parameters, or a first message.
 - **Observability**: track open connections, connect and disconnect rates, messages per second, per-connection queue depth, and reconnect storms.
@@ -214,9 +266,10 @@ Related scaling notes:
 
 - Frame the choice by directionality first: one-way is SSE, two-way is WebSockets. Latency alone does not justify WebSockets.
 - Say why polling is not free: cost scales with clients multiplied by interval, whether or not anything changed.
-- Persistent connections turn a stateless tier into a stateful one; call out the backplane, sticky routing, and deploy impact.
+- Persistent connections turn a stateless tier into a stateful one. Call out the backplane, sticky routing, and deploy impact.
 - Mention connection lifecycle explicitly: heartbeat, timeout, reconnect with jitter, and resume from a cursor.
 - Give a capacity number: connections per node times node count, and message fan-out rate.
+- For audio and video, the answer is WebRTC with a signaling channel and TURN relays, not WebSockets.
 
 ## Reference materials
 

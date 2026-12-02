@@ -1,23 +1,20 @@
 ---
-title: "Peer-to-peer (P2P) networks"
+title: "Peer-to-peer networks"
 concepts:
-  - p2p-architectures
   - distributed-hash-tables
   - kademlia-routing
   - churn-handling
   - gossip-protocol
   - nat-traversal
-  - content-addressing
   - sybil-and-eclipse-attacks
 related:
   - 01-communication/01-client-server.md
   - 04-distributed-systems/01-hashing.md
-  - 04-distributed-systems/05-cap-and-pacelc-theorems.md
   - 04-distributed-systems/08-consensus.md
   - 02-scalability-and-reliability/08-cdn.md
 ---
 
-# Peer-to-peer (P2P) networks
+# Peer-to-peer networks
 
 In a P2P network every node is both client and server. There is no fixed central authority: peers find each other, route requests on each other's behalf, and exchange data directly.
 
@@ -41,7 +38,7 @@ Partial knowledge is the property that drives everything else. It is why lookups
 
 In practice that means large file distribution (BitTorrent-style swarms), decentralized content networks (IPFS-like designs), blockchain block and transaction propagation, and gossip-based membership inside otherwise conventional systems such as Cassandra and Consul.
 
-The trade-off is that discovery, security, and consistency all get harder, and that peers are untrusted, unreliable, and often unreachable. For plain content delivery, a [CDN](../02-scalability-and-reliability/08-cdn.md) buys the same bandwidth relief with none of these problems; P2P earns its place when the distribution cost, the absence of a trusted operator, or censorship resistance is the dominant constraint.
+The trade-off is that discovery, security, and consistency all get harder, and that peers are untrusted, unreliable, and often unreachable. For plain content delivery, a [CDN](../02-scalability-and-reliability/08-cdn.md) buys the same bandwidth relief with none of these problems. P2P earns its place when the distribution cost, the absence of a trusted operator, or censorship resistance is the dominant constraint.
 
 ## P2P architectures
 
@@ -100,7 +97,7 @@ Pros:
 Cons:
 
 - More machinery to maintain, and the structure has to be repaired continuously under churn
-- Exact-key lookups only; range and keyword search need an extra index layer on top
+- Exact-key lookups only. Range and keyword search need an extra index layer on top
 
 Examples: BitTorrent DHT (Kademlia), IPFS, Chord, Pastry.
 
@@ -128,13 +125,13 @@ Node IDs and key IDs are drawn from the same large hash space, and a key belongs
 
 The one difference changes everything about the implementation:
 
-| Aspect            | Consistent hashing in a cluster                       | DHT in a P2P network                                        |
-| ----------------- | ----------------------------------------------------- | ----------------------------------------------------------- |
-| Membership view   | Every client knows the full ring                      | Each peer knows `O(log N)` other peers                      |
-| Lookup            | Local computation, zero network hops                  | `O(log N)` hops of routing                                  |
-| Membership source | A config service or coordinator publishes the ring    | Learned peer by peer, always slightly stale                 |
-| Load balancing    | Virtual nodes, weighted by hardware                   | Uniform IDs plus replication; peers are not operator-owned  |
-| Failure detection | Health checks from a known member list                | Lazy: a peer is dead when a request to it times out         |
+| Aspect            | Consistent hashing in a cluster                    | DHT in a P2P network                                      |
+| ----------------- | -------------------------------------------------- | --------------------------------------------------------- |
+| Membership view   | Every client knows the full ring                   | Each peer knows `O(log N)` other peers                    |
+| Lookup            | Local computation, zero network hops               | `O(log N)` hops of routing                                |
+| Membership source | A config service or coordinator publishes the ring | Learned peer by peer, always slightly stale               |
+| Load balancing    | Virtual nodes, weighted by hardware                | Uniform IDs plus replication (no operator owns the peers) |
+| Failure detection | Health checks from a known member list             | Lazy: a peer is dead when a request to it times out       |
 
 Two consequences worth stating in an interview:
 
@@ -169,11 +166,7 @@ Halving the distance per round is why the hop count is `O(log N)`: roughly 20 ho
 
 Chord and Pastry reach the same bound differently. Chord puts peers on a ring and gives each a **finger table** whose `i`-th entry points at the peer succeeding `n + 2^(i-1)`, so every hop jumps at least half the remaining arc. Pastry routes by matching one more digit of the key's ID per hop, and fills each routing-table slot with the network-closest peer that qualifies, so its hops are short in latency and not just in ID distance.
 
-| Design       | Routing metric              | State per peer | Notable property                                      |
-| ------------ | --------------------------- | -------------- | ----------------------------------------------------- |
-| **Chord**    | Ring successor distance     | `O(log N)`     | Simplest to reason about; explicit stabilization loop |
-| **Kademlia** | XOR distance                | `O(log N)`     | Symmetric metric, parallel iterative lookups          |
-| **Pastry**   | ID prefix length            | `O(log N)`     | Locality-aware routing table, lower latency per hop   |
+All three keep `O(log N)` routing state per peer. What distinguishes them is the property you would mention: Chord is the simplest to reason about and has an explicit stabilization loop, Kademlia has a symmetric metric and parallel iterative lookups, and Pastry's locality-aware routing table gives lower latency per hop.
 
 In interviews, Kademlia is the one to reach for: it is the design actually deployed at scale, and its symmetric distance metric means a peer learns useful routing entries just by being queried.
 
@@ -192,35 +185,35 @@ Bootstrapping is the one genuinely centralized dependency in most "fully decentr
 
 ### Replication and repair
 
-A single owner per key would lose data every time a laptop closes, so a key is stored on the `k` peers closest to it — in Kademlia, exactly the `k = 20` peers the lookup converged on. Two mechanisms keep that replica set populated:
+A single owner per key would lose data every time a laptop closes, so a key is stored on the `k` peers closest to it. In Kademlia, those are exactly the `k = 20` peers the lookup converged on. Two mechanisms keep that replica set populated:
 
 - **Publisher republishing**: The original publisher re-announces the key on a fixed interval (tens of minutes in BitTorrent's DHT, an hour in the Kademlia paper). Because the republish is itself a lookup, it lands on whichever peers are closest *now*, silently repairing the replica set after churn.
 - **Expiry**: Stored values time out if nobody republishes them, so a departed publisher's data eventually ages out instead of accumulating forever.
 
 **Which kind of quorum applies here matters, and the two are easy to conflate:**
 
-- The **majority quorum** used by Raft, Paxos, and Zab presumes a known, fixed member set — you cannot count a majority of a network whose membership nobody enumerates. It does not apply to an open DHT.
+- The **majority quorum** used by Raft, Paxos, and Zab presumes a known, fixed member set. You cannot count a majority of a network whose membership nobody enumerates. It does not apply to an open DHT.
 - What DHTs can use is the other kind: **tunable read and write quorums** over a replica set, the `R + W > N` rule described in [Consensus](../04-distributed-systems/08-consensus.md#read-and-write-quorums-r--w--n). Dynamo-style stores took consistent hashing from this lineage and added exactly that, plus version metadata and read repair.
 - Classic Kademlia does neither. Writes are best-effort to the `k` closest peers, reads return the first value found, and correctness comes from **content addressing** instead: the key *is* the hash of the value, so a peer can verify what it received and discard anything that does not match. Under content addressing a wrong answer is detectable locally, which removes most of the reason to run a quorum at all.
 
-That last point is the design lesson to carry out of this section. When values are immutable and self-verifying, replication only has to provide availability. Mutable P2P state — IPNS records, DHT-published addresses, blockchain state — is where signatures, sequence numbers, and conflict resolution become unavoidable.
+That last point is the design lesson to carry out of this section. When values are immutable and self-verifying, replication only has to provide availability. Mutable P2P state (IPNS records, DHT-published addresses, blockchain state) is where signatures, sequence numbers, and conflict resolution become unavoidable.
 
 ### Churn: joins, leaves, and failures
 
 Churn is the defining operating condition of a P2P network. Public DHT peers routinely have session lifetimes measured in minutes, and there is no shutdown hook to depend on: most departures are ungraceful.
 
-**Walkthrough — a replica disappears:**
+**Walkthrough: a replica disappears**
 
 1. Peer `D` is one of the `k` replicas for key `K`. Its user closes the laptop. No message is sent and nobody is notified.
 2. The next `GET(K)` still succeeds, because the lookup converges on `k` peers and the other `k - 1` answer. Redundancy absorbs the loss with no repair step.
 3. Peers holding `D` in a k-bucket discover the failure only when a request to `D` times out. `D` is marked stale and replaced by a live contact from a recent lookup. Detection is lazy and costs no dedicated traffic.
-4. On the next republish interval, the publisher's lookup for `K` converges on the current closest peers — now including some peer `E` that has since joined — and the replica count is restored without anyone having run a repair job.
+4. On the next republish interval, the publisher's lookup for `K` converges on the current closest peers, which now include some peer `E` that has since joined. The replica count is restored without anyone having run a repair job.
 
-**Walkthrough — a peer joins:**
+**Walkthrough: a peer joins**
 
 1. The new peer `E` generates an ID, contacts a bootstrap peer, and looks up its own ID.
 2. The lookup fills `E`'s routing table with its neighborhood, and every peer it queried adds `E` to a bucket.
-3. `E` is now among the closest peers for a slice of the keyspace, but it holds none of those keys yet. In Kademlia it acquires them passively at the next republish; in Chord the join explicitly transfers the affected range from the successor.
+3. `E` is now among the closest peers for a slice of the keyspace, but it holds none of those keys yet. In Kademlia it acquires them passively at the next republish. In Chord the join explicitly transfers the affected range from the successor.
 
 Two design points fall out of this:
 
@@ -229,17 +222,17 @@ Two design points fall out of this:
 
 ### Consistency and partition behavior
 
-An open P2P network is **AP** in [CAP terms](../04-distributed-systems/05-cap-and-pacelc-theorems.md), and not by choice. The CP option requires a side that can tell it holds a majority of a known member set, and there is no such member set. Partition a DHT and both halves simply keep answering from the peers each can still reach; when the partition heals, routing tables merge and republishing pushes keys back onto the correct owners.
+An open P2P network is **AP** in [CAP terms](../04-distributed-systems/05-cap-and-pacelc-theorems.md), and not by choice. The CP option requires a side that can tell it holds a majority of a known member set, and there is no such member set. Partition a DHT and both halves simply keep answering from the peers each can still reach. When the partition heals, routing tables merge and republishing pushes keys back onto the correct owners.
 
 Using the framing from that note: AP here does not mean "no consistency", it means consistency is restored after the fact. What differs from a Dynamo-style store is *how*. There is no operator-run repair job, so convergence relies on publishers republishing, values expiring, and content addressing making stale or forged copies detectable by the reader.
 
-The exception worth naming is blockchains.
-They do reach agreement over open membership, but only by replacing majority voting with a costly leader lottery (proof of work or stake) and accepting **probabilistic finality** — a block is not committed so much as increasingly expensive to reverse.
+The exception worth naming is blockchains. They do reach agreement over open membership, but only by replacing majority voting with a costly leader lottery (proof of work or stake) and accepting **probabilistic finality**. A block is not committed so much as increasingly expensive to reverse.
+
 That is the Byzantine, open-membership corner referenced in [Consensus](../04-distributed-systems/08-consensus.md#what-consensus-cannot-do), and it buys agreement at a throughput and latency cost several orders of magnitude worse than a Raft group.
 
 ## Gossip protocol
 
-Gossip spreads information by having each peer periodically send what it knows to a few randomly chosen peers, who do the same. Nobody coordinates it and no peer needs the full membership list — the same partial-knowledge constraint as a DHT, applied to state instead of routing.
+Gossip spreads information by having each peer periodically send what it knows to a few randomly chosen peers, who do the same. Nobody coordinates it and no peer needs the full membership list. It is the same partial-knowledge constraint as a DHT, applied to state instead of routing.
 
 ```mermaid
 sequenceDiagram
@@ -268,7 +261,7 @@ sequenceDiagram
 
 Gossip is also the standard way to do **failure detection**. SWIM is the protocol most systems copy: each peer periodically pings one random peer, and on a timeout asks a few other peers to ping it indirectly before declaring it suspect, then dead. The indirect probe is what keeps a single congested link from producing false positives, and separating detection from dissemination is what keeps per-peer load constant.
 
-Used in Cassandra, Consul, Redis Cluster, and Dynamo-style systems — note that these are conventional server clusters, not P2P networks. Gossip is the piece of the P2P toolbox that shows up most often in ordinary high level designs, which makes it a good thing to bring up unprompted.
+Gossip is used in Cassandra, Consul, Redis Cluster, and Dynamo-style systems. Note that these are conventional server clusters, not P2P networks. Gossip is the piece of the P2P toolbox that shows up most often in ordinary high level designs, which makes it a good thing to bring up unprompted.
 
 ## Connectivity and NAT traversal
 
@@ -276,8 +269,28 @@ A P2P design assumes any peer can connect to any other. On the real internet mos
 
 - **STUN**: The peer asks a lightweight public server "what address and port do you see me coming from?" and learns its external mapping.
 - **Hole punching**: Both peers learn each other's external mappings through a signalling channel and send packets to each other simultaneously. Each side's outbound packet opens the pinhole its NAT needs to accept the other's inbound packet. This works for most NAT types and is why UDP is preferred over TCP.
-- **TURN**: When hole punching fails — symmetric NATs and strict corporate firewalls being the usual cause — traffic is relayed through a server. The connection works, but the operator is now paying for that bandwidth.
+- **TURN**: When hole punching fails, traffic is relayed through a server. Symmetric NATs and strict corporate firewalls are the usual cause. The connection works, but the operator is now paying for that bandwidth.
 - **ICE**: The framework that ties these together. Each peer gathers candidate addresses (local, STUN-derived, TURN-relayed), the two exchange candidate lists, and they probe pairs until one works, preferring the cheapest.
+
+```mermaid
+sequenceDiagram
+    participant A as Peer A (behind NAT A)
+    participant S as STUN / signaling server
+    participant B as Peer B (behind NAT B)
+
+    A->>S: what is my public address?
+    S-->>A: 198.51.100.7:40001
+    B->>S: what is my public address?
+    S-->>B: 203.0.113.9:52002
+    A->>S: tell B: reach me at 198.51.100.7:40001
+    S->>B: A is at 198.51.100.7:40001
+    B->>S: tell A: reach me at 203.0.113.9:52002
+    S->>A: B is at 203.0.113.9:52002
+    Note over A,B: both send at the same time, opening a pinhole in their own NAT
+    A->>B: UDP to 203.0.113.9:52002 (B's NAT may drop this first one)
+    B->>A: UDP to 198.51.100.7:40001 (A's NAT now accepts it)
+    Note over A,B: direct path established; if it never works, fall back to a TURN relay
+```
 
 Two consequences for a design discussion: a "fully decentralized" system still needs public signalling and relay infrastructure, and relayed connections are a real cost line, so a relay tier has to be capacity-planned rather than treated as an edge case.
 
@@ -298,7 +311,7 @@ The generalizable lesson is that the incentive layer is not an add-on. A P2P sys
 The threat model is the sharpest difference from client-server: peers are anonymous, unaccountable, and may be adversarial by default.
 
 - **Sybil attacks**: One attacker creates many identities cheaply and takes a disproportionate share of the ID space, routing table slots, or votes.
-- **Eclipse attacks**: A targeted variant. The attacker fills a victim's routing table with nodes it controls, so every lookup the victim makes is answered by the attacker. The victim is not disconnected; it sees a fabricated network, which is what makes it dangerous for wallets and consensus clients.
+- **Eclipse attacks**: A targeted variant. The attacker fills a victim's routing table with nodes it controls, so every lookup the victim makes is answered by the attacker. The victim is not disconnected. It sees a fabricated network, which is what makes it dangerous for wallets and consensus clients.
 - **Content and index poisoning**: Peers serve corrupt data or advertise themselves as holders of content they do not have, wasting bandwidth and connections.
 - **Amplification and abuse**: Open UDP-based DHT nodes can be used as reflectors in DDoS attacks, and peers leak their IP addresses to everyone in the swarm by design.
 
@@ -306,7 +319,7 @@ The threat model is the sharpest difference from client-server: peers are anonym
 
 - **Make identities expensive**: Derive node IDs from a scarce resource rather than letting a peer choose them freely. BitTorrent's DHT constrains node IDs to values derived from the node's external IP address, and blockchains use proof of work or stake for the same reason.
 - **Diversify the routing table**: Enforce diversity across IP ranges, prefer long-lived contacts, and use parallel disjoint lookup paths, so eclipsing a peer means controlling many independent positions rather than one.
-- **Verify everything locally**: Content addressing for immutable data and signatures for mutable records mean a peer never has to trust the peer it received data from — the strongest single defense, and the reason it is worth designing content as immutable and hash-named.
+- **Verify everything locally**: Content addressing for immutable data and signatures for mutable records mean a peer never has to trust the peer it received data from. This is the strongest single defense, and the reason it is worth designing content as immutable and hash-named.
 - **Harden the bootstrap path**: Ship multiple independent seed sources, since a peer fed a poisoned initial peer list is eclipsed from its first packet.
 
 ## P2P vs client-server
@@ -317,15 +330,15 @@ The threat model is the sharpest difference from client-server: peers are anonym
 | ----------------- | ------------------------------------------------------- | ----------------------------------------------- |
 | Discovery         | Bootstrap, then multi-hop routing or gossip             | DNS plus a load balancer                        |
 | Membership        | Partial, stale, and constantly changing                 | Known and monitored from a service registry     |
-| Consistency       | Eventual; convergence by republish and repair           | Strong guarantees are available at a known cost |
+| Consistency       | Eventual, converging by republish and repair            | Strong guarantees are available at a known cost |
 | Failure detection | Lazy, on timeout of a real request                      | Active health checks against a member list      |
-| Trust boundary    | Every peer is untrusted; verify data, not the source    | The provider is trusted inside its perimeter    |
-| Cost model        | Borne by participants; operator pays only for the seams | Paid infrastructure that scales with traffic    |
+| Trust boundary    | Every peer is untrusted. Verify data, not the source    | The provider is trusted inside its perimeter    |
+| Cost model        | Borne by participants. Operator pays only for the seams | Paid infrastructure that scales with traffic    |
 
 ## Design guidelines
 
-- **Pick the architecture from the search requirement**: Exact-key lookup points to a structured overlay; keyword or range search needs an index layer, which in practice means a hybrid design.
-- **Define the bootstrap strategy explicitly**: Seed nodes, DNS seeds, trackers, and a cached peer list — including what happens when they are all unreachable.
+- **Pick the architecture from the search requirement**: Exact-key lookup points to a structured overlay. Keyword or range search needs an index layer, which in practice means a hybrid design.
+- **Define the bootstrap strategy explicitly**: Seed nodes, DNS seeds, trackers, and a cached peer list. Include what happens when they are all unreachable.
 - **Design for churn from the start**: Assume ungraceful departure, size replication for it, detect failure lazily, and repair on a timer.
 - **Make data self-verifying**: Content addressing for immutable objects, signatures and sequence numbers for mutable records. It removes trust from the routing layer entirely.
 - **Bound fan-out and gossip frequency**: These directly set per-peer bandwidth, and the defaults that work at a thousand peers do not at a million.
@@ -336,11 +349,11 @@ The threat model is the sharpest difference from client-server: peers are anonym
 ## Interview talking points
 
 - Distinguish pure, hybrid, and structured P2P by their discovery cost: flooding, an index, and `O(log N)` routing respectively.
-- Frame a DHT as consistent hashing where nobody has the full ring, then walk the iterative lookup — each hop halves the XOR distance, so `O(log N)` hops.
+- Frame a DHT as consistent hashing where nobody has the full ring, then walk the iterative lookup. Each hop halves the XOR distance, so it takes `O(log N)` hops.
 - Say what happens under churn concretely: redundancy absorbs the loss, timeouts evict dead contacts, and periodic republishing restores the replica set.
-- Be precise about quorums. Majority quorums need a known member set, so an open DHT cannot have them; `R + W > N` over a replica set is the version that applies, and content addressing often removes the need even for that.
+- Be precise about quorums. Majority quorums need a known member set, so an open DHT cannot have them. `R + W > N` over a replica set is the version that applies, and content addressing often removes the need even for that.
 - Call P2P AP by necessity, not by preference, and name the convergence mechanism when you do.
-- Bring up gossip and SWIM for membership and failure detection — that is the piece of P2P that shows up in ordinary server clusters.
+- Bring up gossip and SWIM for membership and failure detection. That is the piece of P2P that shows up in ordinary server clusters.
 - Raise NAT traversal and free-riding unprompted. Both are where real P2P designs fail, and neither is obvious.
 - Compare against a CDN before proposing P2P for content delivery, and say what makes this case different.
 
