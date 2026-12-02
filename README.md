@@ -10,13 +10,18 @@ These are my personal notes and reference materials to help prepare for high-lev
 
 ## Contents
 
-| Section                                               | What it covers                                                                                                   |
-|-------------------------------------------------------|------------------------------------------------------------------------------------------------------------------|
-| [Fundamentals](./01-fundamentals/README.md)           | Core building blocks: networking, reliability, caching, databases, distributed systems basics, capacity planning  |
-| [Advanced](./02-advanced/README.md)                   | Specialized topics: OAuth 2.0, multi-region replication, MapReduce, peer-to-peer networks, distributed file systems |
-| [Architecture](./03-architecture/README.md)           | Proven architectural patterns: structural, event-driven, distributed transaction, and resilience patterns         |
-| [Deep Dives](./04-deep-dives/README.md)               | In-depth technology internals: Kafka architecture, PostgreSQL internals                                           |
-| [Practice](./05-practice/README.md)                   | Worked high level design problems, applied end to end                                                             |
+| Section                                                                   | What it covers                                                                                           |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| [Interview Playbook](./00-interview-playbook/README.md)                   | Interview template, back-of-the-envelope estimation                                                      |
+| [Communication](./01-communication/README.md)                             | Client-server, network protocols, HTTP, REST, communication and real-time patterns, peer-to-peer         |
+| [Scalability and Reliability](./02-scalability-and-reliability/README.md) | Availability, reliability, scalability, caching, proxies, load balancing, CDN, resilience, observability |
+| [Data Storage](./03-data-storage/README.md)                               | Relational and non-relational models, indexes, LSM trees, wide-column databases, file systems            |
+| [Distributed Systems](./04-distributed-systems/README.md)                 | Hashing, replication, partitioning, multi-region, CAP/PACELC, concurrency, leader election, consensus    |
+| [Messaging and Processing](./05-messaging-and-processing/README.md)       | Messaging patterns and pub/sub, event-driven architecture, change data capture, MapReduce                |
+| [Architecture Patterns](./06-architecture-patterns/README.md)             | Structural patterns, event sourcing and CQRS, distributed transactions                                   |
+| [Security](./07-security/README.md)                                       | OAuth 2.0 and OpenID Connect                                                                             |
+| [Deep Dives](./08-deep-dives/README.md)                                   | Technology internals: Kafka, PostgreSQL, DynamoDB, Cassandra, Redis                                      |
+| [Case Studies](./09-case-studies/README.md)                               | Worked high level design problems, applied end to end                                                    |
 
 ## Additional resources
 
