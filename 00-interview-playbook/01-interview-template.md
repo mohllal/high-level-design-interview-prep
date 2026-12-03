@@ -14,7 +14,7 @@ related:
   - 09-case-studies/01-url-shortening-system.md
 ---
 
-> **Note**: This template follows the structure of the [Hello Interview delivery framework](https://www.hellointerview.com/learn/system-design/in-a-hurry/delivery). The steps, their order, and the time boxes come from that framework. The wording and the running example are my own.
+> **Note**: This template follows the structure of the [Hello Interview delivery framework](https://www.hellointerview.com/learn/system-design/in-a-hurry/delivery). The steps, their order, and the time boxes come from that framework which I highly recommend checking out.
 
 # Interview template
 

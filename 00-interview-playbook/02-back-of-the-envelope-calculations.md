@@ -273,7 +273,7 @@ Every row traces back to four stated assumptions. Change the read/write ratio or
 - Mixing units: bits vs bytes for bandwidth, or per-day vs per-second for rates
 - Producing a number and never saying what it implies for the design
 
-## Interview talking points
+## Key takeaways
 
 - State assumptions out loud before doing any math.
 - Round aggressively and say that you are rounding. Precision is not the goal.

@@ -1,679 +1,244 @@
-# URL Shortening System
+---
+title: "URL shortening system"
+concepts:
+  - short-code-generation
+  - base62-encoding
+  - redirect-semantics
+  - read-heavy-caching
+  - key-value-partitioning
+  - link-expiration
+related:
+  - 00-interview-playbook/01-interview-template.md
+  - 04-distributed-systems/08-unique-id-generation.md
+  - 02-scalability-and-reliability/03-caching.md
+  - 04-distributed-systems/03-database-partitioning.md
+---
 
-Design a URL shortening system like [TinyURL](https://tinyurl.com/).
+# URL shortening system
 
-## 1. Clarify Requirements
+Design a URL shortener like TinyURL or bit.ly: a service that turns a long URL into a short code, and redirects anyone who opens the short code to the long URL.
 
-### Functional Requirements
+It looks trivial, which is why it is a popular interview question. The interesting parts are generating short codes that are unique and hard to guess without a coordination bottleneck, and serving a very read-heavy redirect path fast and reliably.
 
-- **Core Features**
-  - Generate a shorter alias for any given URL
-  - Redirect users to the original URL when they access the short URL
-  - Ensure no collisions in URL hashes
-  - Support custom expiration times (default: 3 years, max: 5 years)
-  - Delete expired short URLs from the system
+This walkthrough follows the steps of the [interview template](../00-interview-playbook/01-interview-template.md), with the same numbers the template uses for its running example.
 
-- **Use Cases**
-  - Users submit long URLs and receive short URLs
-  - Users click short URLs and get redirected to original URLs
-  - Users can delete their short URLs
-  - System automatically expires URLs after specified time
+## 1. Requirements (about 5 minutes)
 
-- **Data Operations**
-  - Store URL mappings (short URL → original URL)
-  - Retrieve original URL by short URL
-  - Delete URL mappings for expired URLs
+### Functional requirements
 
-### Non-Functional Requirements
+- Users should be able to submit a long URL and get back a short URL
+- Users should be able to open a short URL and be redirected to the long URL
+- Users should be able to choose a custom alias instead of a generated code (optional)
+- Users should be able to set an expiration time on a link (optional, with a default such as 5 years)
 
-- **Scalability**: Support 100 million daily active users
-- **Performance**:
-  - URL generation: < 100ms response time
-  - URL redirection: < 50ms response time
-- **Availability**: 99.9% uptime
-- **Consistency**: Strong consistency for URL creation, eventual consistency acceptable for reads
+Out of scope, said out loud so the interviewer can pull something back in:
 
-### Constraints & Assumptions
+- User accounts and link management dashboards
+- Analytics beyond a simple click counter (covered as an extension in the deep dives)
+- Billing, paid plans, custom domains, and link previews
 
-- **Technical Constraints**
-  - Short URLs should be human-readable (6-8 characters)
-  - System should handle 100:1 read-to-write ratio
-  - URLs expire after maximum 5 years
+### Non-functional requirements
 
-- **Assumptions**
-  - 1 million new short URLs created daily
-  - Average URL entry size: 500 bytes
-  - Peak traffic is 3x average traffic
+- The system should redirect in under 100 ms at p99
+- The system should favor availability over consistency for redirects. A new link becoming visible a few seconds late is acceptable, a redirect outage is not
+- The system should handle about 100 million new links a day and about 100 times as many redirects
+- Short codes should be unique and not guessable in sequence
+- Links should be durable for their whole lifetime. Losing a mapping breaks every place the short URL was shared
 
-### Out of Scope
+### Capacity estimation
 
-- **Features not included**
-  - Analytics (click tracking, unique visitors)
-  - User authentication and custom short URLs
-  - Bulk URL operations
-  - URL preview functionality
+Most of the arithmetic does not change the design, so only two calculations are worth doing: how long the code must be, and roughly how much storage the mappings need.
 
-## 2. Resource Estimation
-
-### Scale Assumptions
-
-- **Daily Active Users (DAU)**: 100 million users
-- **Peak Traffic Factor**: Peak traffic is 3x average traffic
-- **Geographic Distribution**: Global user base
-- **Data Retention**: 5 years maximum
-
-### Traffic Estimation
-
-- **Read-to-Write Ratio**: 100:1 (read-heavy system)
-- **Queries Per Second (QPS)**
-  - Write QPS: 1,000,000 URLs/day ÷ 86,400 seconds = ~12 writes/second
-  - Read QPS: 12 writes/second × 100 = 1,200 reads/second
-- **Peak Traffic**: 1,200 × 3 = 3,600 reads/second
-
-### Storage Estimation
-
-- **Data Size per Entity**: 500 bytes per URL entry
-- **Daily Storage Growth**: 1,000,000 × 500 bytes = 500 MB/day
-- **Total Storage Requirements**: 500 MB/day × 365 days × 5 years = ~900 GB
-
-### Bandwidth Estimation
-
-- **Write Bandwidth**: 12 writes/second × 500 bytes = 6 KB/second
-- **Read Bandwidth**: 1,200 reads/second × 500 bytes = 600 KB/second
-- **Total Bandwidth**: 6 KB/s + 600 KB/s = 606 KB/second
-
-### Cache Estimation
-
-- **Cache Hit Ratio**: 80% (Pareto principle, a.k.a. 80/20 rule: 20% of URLs generate 80% of traffic)
-- **Cacheable Data**: Frequently accessed URL mappings
-- **Cache Size**: 20% × 1,200 QPS × 500 bytes × 1 hour = ~4.3 MB/hour
-
-### Server Estimation
-
-- **Requests per Server**: 1,000 RPS capacity per server
-- **Number of Servers**: 3,600 peak RPS ÷ 1,000 RPS/server = 4 servers (with 2x redundancy: 8 servers)
-- **Resource Requirements**: 4 CPU cores, 8GB RAM, 100GB SSD per server
-
-## 3. Core System Components
-
-### System Components
-
-- **Core Services**
-  - URL Shortening Service: Generates short URLs and handles CRUD operations
-  - URL Redirection Service: Handles redirects
-  - URL Expiration Service: Handles URL expiration and cleanup
-
-- **Data Layer**
-  - Primary Database: Stores URL mappings
-  - Cache Layer: Redis for frequently accessed URLs
-
-- **Infrastructure**
-  - Load Balancer: Distributes traffic
-  - CDN: Caches static content globally
-  - Rate Limiter: Prevents abuse
-
-### API Design
-
-- **RESTful Endpoints**
-  - `POST /api/v1/urls` - Create short URL
-  - `GET /{shortUrl}` - Redirect to original URL
-  - `DELETE /api/v1/urls/{shortUrl}` - Delete short URL
-  - `GET /api/v1/urls/{shortUrl}/info` - Get URL information
-
-- **Request/Response Format**: JSON for API responses
-
-- **Rate Limiting**
-  - 100 requests per minute per IP
-  - 1000 requests per hour per user
-
-#### API Endpoints Schemas
+**Code length.** Links live for up to 5 years:
 
 ```plaintext
-POST /api/v1/urls
+links over 5 years    100M per day x 365 x 5          = ~183 billion codes
 
-Content-Type: application/json
-Response Status: 201 Created
-
-Request:
-{
-  "originalUrl": "https://www.example.com/very/long/url/path",
-  "expiresAt": "2027-12-31T23:59:59Z"
-}
-
-Response:
-{
-  "shortUrl": "https://short.ly/abc123",
-  "originalUrl": "https://www.example.com/very/long/url/path",
-  "createdAt": "2024-01-01T00:00:00Z",
-  "expiresAt": "2027-12-31T23:59:59Z"
-}
+base62 code length    62^6 = ~57 billion              too small
+                      62^7 = ~3.5 trillion            enough, about 5% of the space used
+                      62^8 = ~218 trillion            about 0.08% of the space used
 ```
+
+Seven characters is the shortest length that fits. With 5% of the space in use, a random guess hits a live link about once in 20 tries. If guessing must be much harder, an eighth character makes live codes very sparse at the cost of one more character in every URL.
+
+**Storage and traffic.**
 
 ```plaintext
-GET /{shortUrl}
+creates      100M per day / 86,400 s              = ~1,200 writes/s, ~3,500 at a 3x peak
+redirects    100 x creates                        = ~120,000 reads/s, ~350,000 at peak
 
-Response Status: 301 Moved Permanently
-Redirects to: `https://www.example.com/very/long/url/path`
+per link     code, long URL, timestamps, owner    = ~500 bytes
+per day      100M x 500 bytes                     = ~50 GB
+5 years      50 GB x 365 x 5                      = ~90 TB, before replication
 ```
+
+Those two results drive the design: 350,000 redirects a second means the redirect path has to be served mostly from memory, and 90 TB means the mapping store has to be partitioned.
+
+## 2. Core entities (about 2 minutes)
+
+- **Link**: short code, long URL, creation time, expiration time, and optionally the creator
+- **User**: only if accounts come back into scope
+
+## 3. API or system interface (about 5 minutes)
 
 ```plaintext
-DELETE /api/v1/urls/{shortUrl}
+POST /v1/links
+Idempotency-Key: 7f9c2b...
+body:    { "longUrl": "https://example.com/very/long/path",
+           "alias": "spring-sale",               (optional)
+           "expiresAt": "2031-01-01T00:00:00Z" } (optional)
 
-Content-Type: application/json
-Response Status: 200 OK
+201 Created   { "shortUrl": "https://sho.rt/aB3x9Z7", "expiresAt": "..." }
+400           invalid URL or alias
+409           alias already taken
+429           rate limit exceeded
 
-Response:
-{
-  "message": "URL deleted successfully"
-}
+GET /{shortCode}
+
+302 Found     Location: https://example.com/very/long/path
+404           code does not exist
+410 Gone      link has expired
 ```
+
+Decisions worth stating:
+
+- **Idempotency key on create.** A client that times out and retries must not create a second link. The server stores the key with the result and replays it. See [REST API](../01-communication/06-rest-api.md)
+- **302, not 301.** A `301 Moved Permanently` lets browsers cache the redirect and never ask the service again. That is cheaper, but the service can no longer count clicks, expire the link, or change its target. A `302 Found` keeps every click passing through the service, and sending it with `Cache-Control: no-store` stops browsers and proxies from caching it anyway. Pick `301` only if none of those matter
+- **410 for expired links.** It tells clients and crawlers the link is gone for good, which is different from a code that never existed
+- **Identity from the auth token**, if accounts are in scope, never from a user ID in the body
+
+## 4. Data flow (optional, about 5 minutes)
+
+Skipped. A URL shortener is a request-response system with no multi-stage processing pipeline.
+
+## 5. High-level design (10 to 15 minutes)
+
+Build it one endpoint at a time.
+
+**Create a link.** The service validates the URL, generates a short code, and inserts the mapping. The insert is conditional ("only if this code does not exist"), so a collision or a taken alias fails cleanly instead of overwriting another link.
 
 ```plaintext
-GET /api/v1/urls/{shortUrl}/info
-
-Content-Type: application/json
-Response Status: 200 OK
-
-Response:
-{
-  "shortUrl": "https://short.ly/abc123",
-  "originalUrl": "https://www.example.com/very/long/url/path",
-  "createdAt": "2024-01-01T00:00:00Z",
-  "expiresAt": "2027-12-31T23:59:59Z"
-}
+client --POST /v1/links--> [ Link service ] --conditional insert--> [ Links DB ]
+                                                                     short_code (PK)
+                                                                     long_url
+                                                                     created_at
+                                                                     expires_at
 ```
 
-## 4. High-Level Design
+**Redirect.** The service looks up the code, checks the expiration, and returns a `302`.
 
-### Component Diagram
+```plaintext
+client --GET /aB3x9Z7--> [ Link service ] --get by short_code--> [ Links DB ]
+                                |
+                                +--> 302 Location: long_url   (or 404, or 410 if expired)
+```
+
+This version works end to end. It cannot yet serve 350,000 redirects a second or store 90 TB, which is what the deep dives fix. The design they lead to:
 
 ```mermaid
-graph TD
-    subgraph "Client"
-        A[Client]
-    end
-    subgraph "Load Balancer Layer"
-        B[Load Balancer & Reverse Proxy]
-    end
-    subgraph "Rate Limiter"
-        C[Rate Limiter]
-        D[(Rate Limiter Redis Cluster)]
-    end
-    subgraph "Services"
-        E[URL Shortening Service]
-        F[URL Redirection Service]
-        L[URL Expiry Service]
-    end
-    subgraph "Cache"
-        G[(URL Cache Redis Cluster)]
-    end
-    subgraph "Database"
-        H[(Primary Database)]
-        I[(Read Replica 1)]
-        J[(Read Replica 2)]
-    end
-    
-    A --"POST /api/v1/urls"----> B
-    A --"GET /{shortUrl}"----> B
-    A --"DELETE /api/v1/urls/{shortUrl}"----> B
-    B --"forward request"----> C
-    C --"check request limits using cache"----> D
-    C --"allow/deny decision"----> B
-    B --"forward allowed request"-----> E
-    B --"forward allowed request"----> F
-    B --"rate limit exceeded response"----> A
-    E --"send response to Load Balancer"----> B
-    F --"send response to Load Balancer"----> B
-    E --"check for URL in cache"----> G
-    F --"check for URL in cache"---> G
-    G --"return cached URL (cache hit)"----> E
-    G --"return cached URL (cache hit)"---> F
-    E --"fetch from database (cache miss)"----> H
-    F --"fetch from database (cache miss)"----> H
-    E --"store new URL in database"----> H
-    H --"replicate data"---> I
-    H --"replicate data"---> J
-    L --"run cron job to check expired URLs (e.g., every 24 hours)"----> H
-    L --"delete expired URLs"----> H
-    B --"forward response to Client"----> A
+graph LR
+    C[Client] --> LB[Load balancer and rate limiter]
+    LB --> W[Create service]
+    LB --> R[Redirect service]
+    W --> K[Code generator]
+    W --> DB[(Links store, partitioned by short_code)]
+    R --> RC[(Redirect cache)]
+    RC -.miss.-> DB
+    R -.click event.-> Q[Event log]
+    Q --> A[Click aggregator]
 ```
 
-### System Flow
+Creates and redirects are split into separate services because their load differs by two orders of magnitude and they scale independently.
 
-Here is the flow of how the system works:
+## 6. Deep dives (about 10 minutes)
 
-```mermaid
-sequenceDiagram
-    actor Client
-    participant LB as Load Balancer & Reverse Proxy
-    participant RL as Rate Limiter
-    participant RLC as Rate Limiter Cache
-    participant US as URL Shortening Service
-    participant UR as URL Redirection Service
-    participant Cache as URL Cache Redis Cluster
-    participant DB as Primary Database
-    participant RR as Read Replica
-    participant Expiry as URL Expiry Service
+### Generating short codes
 
-    Client->>LB: POST /api/v1/urls
-    Client->>LB: GET /{shortUrl}
-    Client->>LB: DELETE /api/v1/urls/{shortUrl}
-    LB->>RL: forward request
-    RL->>RLC: check request limits
-    alt Request Allowed
-        RLC->>RL: allow request
-        RL->>LB: allow request
-        LB->>US: forward to URL Shortening Service
-        LB->>UR: forward to URL Redirection Service
-    else Request Denied
-        RLC->>RL: deny request (rate limit exceeded)
-        RL->>LB: deny request (rate limit exceeded)
-        LB->>Client: rate limit exceeded response
-    end
-    US->>Cache: check for URL in cache
-    UR->>Cache: check for URL in cache
-    alt Cache Hit
-        Cache->>US: return cached URL
-        Cache->>UR: return cached URL
-    else Cache Miss
-        US->>DB: fetch URL from database
-        UR->>DB: fetch URL from database
-        DB->>US: return fetched URL
-        DB->>UR: return fetched URL
-        US->>Cache: store URL in cache
-        UR->>Cache: store URL in cache
-    end
-    US->>LB: send response to Load Balancer
-    UR->>LB: send response to Load Balancer
-    LB->>Client: forward response to Client
-    US->>DB: store new URL in database
-    DB->>RR: replicate data to read replica
-    Expiry-->>DB: periodically check expired URLs (cron job)
-    Expiry->>DB: delete expired URLs
-```
+The core problem is producing about 1,200 unique, hard-to-guess 7-character codes a second (3,500 at peak) across many servers, without a single coordinator on every request. The general approaches are covered in [unique ID generation](../04-distributed-systems/08-unique-id-generation.md). Applied to short codes:
 
-### Data Flow
+| Approach           | How it works                                                        | Unique without a check                       | Guessable                             | Coordination                   |
+| ------------------ | ------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------- | ------------------------------ |
+| Hash and truncate  | SHA-256 of the long URL, base62-encode, keep the first 7 characters | No, collisions need a check and retry        | No                                    | None                           |
+| Random code        | 7 random base62 characters, conditional insert, retry on collision  | No, about a 5% retry rate at 5 years of data | No                                    | None                           |
+| Counter in ranges  | Each server leases a range of IDs, encodes each in base62           | Yes                                          | Yes, unless the ID is scrambled first | Once per range                 |
+| Pre-generated pool | A background job generates unused codes, servers claim them         | Yes                                          | No                                    | Every claim, or once per batch |
 
-- **Request Flow**
-  1. Client sends request to load balancer
-  2. Rate limiter checks request limits using Redis cluster
-  3. Request routed to appropriate service
-  4. Service checks cache first, then database
-  5. Response sent back through load balancer
+Notes on each:
 
-- **Response Flow**
-  1. Service generates response
-  2. Cache updated if needed (write-through)
-  3. Response sent to client
-  4. CDN caches static responses
-
-- **Background Processing**
-  1. Expiration service runs periodically (every 24 hours)
-  2. Expired URLs marked for deletion
-  3. Cleanup operations performed asynchronously
-
-### Scalability Strategy
-
-- **Horizontal Scaling**: Add more application servers
-- **Vertical Scaling**: Increase server resources
-- **Database Scaling**: Read replicas, sharding by short URL hash
-
-## 5. Detailed Design
-
-### Database Design
-
-- **Database Choice**: NoSQL (MongoDB) for horizontal scaling and flexible schema
-- **Schema Design**: Single collection for URL mappings
-- **Indexing Strategy**:
-  - Primary index on `shortUrl` (unique)
-  - Secondary index on `expiresAt` for cleanup
-  - Compound index on `createdAt` and `expiresAt`
-- **Data Sharding**: Shard by hash of short URL
-
-#### Example Schema
-
-| Field       | Type     | Description          | Example                 |
-|-------------|----------|----------------------|-------------------------|
-| shortUrl    | String   | Primary key          | "abc123"                |
-| originalUrl | String   | Original URL         | "<https://example.com>" |
-| createdAt   | DateTime | Creation timestamp   | "2024-01-01T00:00:00Z"  |
-| expiresAt   | DateTime | Expiration timestamp | "2024-12-31T23:59:59Z"  |
-| userId      | String   | User identifier      | "user123"               |
-| isActive    | Boolean  | URL status           | true                    |
-
-### Core Algorithms
-
-- **URL Shortening Algorithm**
-  1. Generate unique ID (using counter or hash)
-  2. Encode ID to base62 for human-readable format
-  3. Check for collisions (retry if needed)
-  4. Store mapping in database
-
-The URL shortening algorithm consists of two main parts:
-
-1. **Hashing**: Generate a unique identifier from the original URL
-2. **Encoding**: Convert the identifier to a short, human-readable string
-
-#### Hashing Algorithms
-
-##### Option 1: MD5 Hashing
-
-MD5 generates a 128-bit (32 hexadecimal characters) hash from the input URL.
-
-```python
-import hashlib
-
-def md5_hash(url):
-    return hashlib.md5(url.encode()).hexdigest()
-```
-
-- **Pros**: Fast, widely supported
-- **Cons**: Higher collision probability, cryptographically broken
-- **Collision Handling**: We can double hash the URL to reduce the collision probability
-
-```python
-def md5_double_hash(url):
-    _hash = hashlib.md5(url.encode()).hexdigest()
-    return hashlib.md5(_hash).hexdigest()
-```
-
-##### Option 2: SHA-256 Hashing
-
-SHA-256 generates a 256-bit (64 hexadecimal characters) hash from the input URL.
-
-```python
-import hashlib
-
-def sha256_hash(url):
-    return hashlib.sha256(url.encode()).hexdigest()
-```
-
-- **Pros**: Lower collision probability, cryptographically secure
-- **Cons**: Slower than MD5, generates longer hashes
-
-##### Option 3: UUID Generation
-
-UUID v4 generates a random 128-bit identifier (32 hexadecimal characters).
-
-```python
-import uuid
-
-def generate_uuid():
-    return str(uuid.uuid4().hex)
-```
-
-- **Pros**: Extremely low collision probability (2^122 possible values)
-- **Cons**: Not deterministic (same input = different output)
-
-UUID v4 generates random hashes, which are unique, given the number of possible combinations (2^122), and has a lower collision probability but are also longer.
-
-##### Option 4: Counter-based (Sequencer)
-
-A sequencer can be used to generate unique sequential IDs for the URLs. The sequencer can be implemented as a separate service that generates unique IDs in a distributed manner.
-
-It can be scaled horizontally on multiple nodes and use a consensus algorithm like Raft or a distributed database like ZooKeeper or etcd for synchronization between the nodes.
-
-Zookeeper can be used to maintain multiple ranges for sequencer servers and once a server reaches its maximum range Zookeeper will assign an unused counter range to the new server.
+- **Hash and truncate** gives the same code for the same URL, which deduplicates repeated submissions. That is wrong when two users shorten the same URL with different expirations, so the input usually includes something extra (the user or a nonce). Truncating 256 bits to 7 characters throws away collision resistance, so the conditional insert is still required
+- **Random codes** are the simplest correct answer. The retry rate rises as the space fills (about 5% by year 5 with 7 characters), which is fine. The conditional insert does the uniqueness work
+- **Counter in ranges** removes collisions entirely. A coordinator (ZooKeeper, etcd, or a database row) hands each server a block such as one million IDs, and the server counts through it locally.
+- **The catch with counters** is that base62 of a counter is sequential and enumerable, which violates the "not guessable" requirement. Passing the counter through a keyed, reversible permutation (a small block cipher over the ID space) before encoding fixes that while keeping uniqueness
+- **A pre-generated pool** moves generation off the request path. The hard part is the claim: two servers must never take the same code. Claiming in batches (a server atomically moves 1,000 codes from "free" to "assigned to server 7") keeps the claim off the per-request path
 
 ```plaintext
-/sequencer
-    /server1
-        /range1
-            /counter
-        /range2
-            /counter
-    /server2
-        /range3
-            /counter
-        /range4
-            /counter
+base62 alphabet:  0-9, a-z, A-Z   (62 characters, all URL-safe)
+
+id 125  ->  125 = 2 x 62 + 1  ->  digits [2, 1]  ->  "21"
 ```
 
-- **Pros**: Guaranteed uniqueness, predictable
-- **Cons**: Requires distributed coordination
+A reasonable interview answer: random codes with a conditional insert for simplicity, or counter ranges with a scrambling step when collision retries are not acceptable. Custom aliases go through the same conditional insert and return `409` when taken. Reserve words such as `api` and `admin` so an alias cannot shadow a route.
 
-#### Encoding Algorithms
+### Serving 350,000 redirects a second
 
-##### Option 1: Base62 Encoding (Recommended)
+Redirects are reads of an immutable mapping with a heavily skewed distribution: a small share of links (a viral post, a campaign) takes most of the clicks. That is the ideal case for caching. See [caching](../02-scalability-and-reliability/03-caching.md).
 
-Uses 62-character alphabet (`A-Z`, `a-z`, `0-9`) - URL-safe.
+- **Redirect cache**: A Redis or Memcached tier keyed by short code, read with cache-aside. Mappings never change, so the only invalidation events are deletion and expiration
+- **Sizing**: An entry is about 200 bytes (code, URL, expiry). If the hottest 500 million links take most of the traffic, that is about 100 GB, a handful of cache nodes. Measure the hit rate and grow until the curve flattens
+- **Cache TTL**: Never longer than the link's own remaining lifetime, so an expired link is never served from cache
+- **Negative caching**: Cache "not found" briefly, so scans of random codes do not all fall through to the database
+- **Edge caching**: A CDN can cache the redirect response itself for very hot links, cutting latency for global users. It conflicts with counting every click and with fast deletion, so cache at the edge only with a short TTL. See [CDN](../02-scalability-and-reliability/06-cdn.md)
 
-```python
-import string
+With a 95% hit rate, the database sees about 17,500 reads a second at peak, which a partitioned store handles comfortably.
 
-def base62_encode(num):
-    chars = string.ascii_letters + string.digits  # a-z, A-Z, 0-9
-    result = ""
-    while num > 0:
-        result = chars[num % 62] + result
-        num //= 62
-    return result or "0"
-```
+### Storing 90 TB of mappings
 
-- **Character Set**: 62 characters, all URL-safe
-- **For 7-character long URLs**: 62^7 = 3.52 trillion possible combinations
+The access pattern is a pure key-value lookup by short code: no joins, no range scans, no cross-link transactions. That fits a key-value store such as DynamoDB or Cassandra, or a sharded relational database. See [DynamoDB](../08-deep-dives/02-dynamodb.md).
 
-##### Option 2: Base56 Encoding
+- **Partition by short code** with hash partitioning, so traffic spreads evenly. Random and scrambled codes are already uniformly distributed. See [database partitioning](../04-distributed-systems/03-database-partitioning.md)
+- **No hot partition from new links**: Because codes are random rather than time-ordered, today's links do not all land on one partition
+- **Primary key is the short code**: A lookup is a single-partition read. A secondary index on `expires_at` is only needed for the cleanup job, and many stores replace it with native TTL
 
-Uses 56-character alphabet by removing ambiguous characters (`I`, `l`, `1`, `o`, `O`, `0`).
+### Availability and replication
 
-```python
-import string
+- **Replicate each partition** across availability zones (three replicas is typical). See [database replication](../04-distributed-systems/02-database-replication.md)
+- **Redirects read from any replica.** The requirement accepts a few seconds of staleness, so redirects do not need the leader or a quorum
+- **The creator should see their own link**: The create response already contains the short URL. If the creator clicks it immediately and a replica has not caught up, fall back to the primary on a miss before returning `404`
+- **Multiple regions**: Replicate the mapping table to every region for local redirects, and generate codes from per-region ID ranges so two regions never mint the same code. See [multi-region replication](../04-distributed-systems/04-multi-region-replication.md)
 
-def base56_encode(num):
-    # Remove ambiguous characters
-    chars = (string.ascii_letters + string.digits).replace('I', '').replace('l', '').replace('1', '').replace('o', '').replace('O', '').replace('0', '')
-    result = ""
-    while num > 0:
-        result = chars[num % 56] + result
-        num //= 56
-    return result or "a"
-```
+### Expiration and deletion
 
-- **Character Set**: 56 characters, no ambiguous characters
-- **For 7-character long URLs**: 56^7 = 1.5 trillion possible combinations
+- **Check on read**: The redirect path compares `expires_at` with the current time and returns `410`. This alone guarantees correctness, whatever the cleanup job is doing
+- **Clean up lazily**: Use the store's native TTL (DynamoDB and Cassandra both support it), or a background job that deletes expired rows in batches. Cleanup only reclaims space
+- **Deletion must reach every copy**: Delete the database row, then delete the cache key, and purge the CDN if the redirect is cached at the edge
+- **Do not reuse codes** soon after expiry. A recycled code sends old shared links to a new destination
 
-### Recommended Approach
+### Abuse protection
 
-For a production URL shortener, use:
+- **Rate limit creates** per IP, user, or API key, so one client cannot burn through the code space or flood the store. See [rate limiting](../02-scalability-and-reliability/07-rate-limiting.md)
+- **Check destinations** against malware and phishing lists before creating a link, and re-check periodically, since a shortener hides where a link really goes
+- **Resist enumeration**: Random or scrambled codes, sparse enough that guessing is slow, plus rate limits on `404` responses from the same client
 
-1. **SHA-256 hashing** for collision resistance
-2. **Base62 encoding** for URL-safe, human-readable output
-3. **Collision detection** with retry logic
-4. **Fallback to counter-based** if hash collisions persist
+### Extension: counting clicks
 
-## 6. Scalability & Reliability
+If the interviewer adds a click counter, keep it off the redirect's critical path. The redirect service returns the `302` immediately and emits a click event (code, timestamp, referrer, country) to a log such as Kafka.
 
-### Scaling Strategies
+A stream processor aggregates counts per code per minute and writes them to a counter store or an analytics database. See [stream processing](../05-messaging-and-processing/05-stream-processing.md) and [data warehouses and OLAP](../05-messaging-and-processing/06-data-warehouses-and-olap.md).
 
-- **Horizontal Scaling**: Add more application servers behind load balancer
-- **Database Scaling**:
-  - Read replicas for read-heavy workload
-  - Sharding by short URL hash for write scaling
-- **Load Balancing**: Round-robin with health checks
+Counts lag by seconds, which is fine for a dashboard. This is also the second reason to prefer `302`: with a `301`, repeat clicks never reach the service and cannot be counted.
 
-### Reliability & Fault Tolerance
+## Key takeaways
 
-- **Data Replication**: 3 replicas for each database shard
-- **Failover Mechanisms**:
-  - Automatic failover to read replicas
-  - Circuit breakers for external service calls
-- **Consistency vs Availability**: Strong consistency for writes, eventual consistency for reads
+- The two calculations that matter: 7 base62 characters fit 5 years of links, and 350,000 redirects a second must come from a cache
+- Code generation is the core trade-off: random codes with a conditional insert, counter ranges with a scrambling step, or a pre-generated pool with batched claims. Plain base62 of a counter is guessable
+- Uniqueness comes from a conditional insert, not from hoping a hash does not collide
+- Use `302` so clicks stay countable and links stay expirable, and `410` for expired links
+- The data is a key-value lookup by short code: partition by code, replicate across zones, read from replicas
+- Expiration is enforced on read, and cleanup only reclaims space
+- Click counting goes through an event log, never on the redirect path
 
-### Performance Optimization
+## Reference materials
 
-- **Caching**:
-  - Cache frequently accessed URLs in Redis
-  - TTL-based cache expiration
-  - Cache-aside pattern for consistency
-- **Bottlenecks**:
-  - Database write capacity
-  - Cache memory usage
-  - Network bandwidth
-- **Mitigation Strategies**:
-  - Database sharding for write scaling
-  - Cache eviction policies (LRU)
-  - CDN for global content delivery
-- **Monitoring**:
-  - QPS metrics
-  - Response time percentiles
-  - Cache hit rates
-  - Database connection pools utilization
-
-## 7. Trade-offs & Discussion
-
-### Design Decisions
-
-- **Technology Choices**
-  - **NoSQL over SQL**: Better horizontal scaling, flexible schema
-  - **Redis for caching**: Fast in-memory storage, built-in expiration
-
-- **Architecture Trade-offs**
-  - **Monolithic vs Microservices**: Started monolithic, can evolve to microservices
-  - **Synchronous vs Asynchronous**: Synchronous for user requests, asynchronous for cleanup
-
-### Alternative Approaches
-
-- **Other Solutions**
-  - **UUID-based**: More collision-resistant but longer URLs
-  - **Database auto-increment**: Simpler but harder to scale
-  - **Pre-generated short codes**: Faster but requires upfront storage
-
-- **Why Not Chosen**
-  - UUIDs create longer URLs (not user-friendly)
-  - Auto-increment creates scaling bottlenecks
-  - Pre-generated codes waste storage for unused codes
-
-### Future Considerations
-
-- **Scalability Limits**: System can handle 10x growth with horizontal scaling
-- **Feature Extensions**:
-  - Add analytics and click tracking
-  - Support custom short URLs
-  - Add bulk operations
-
-## 8. Implementation Considerations
-
-### Database Sharding Strategy
-
-```python
-def get_shard_key(short_url):
-    # Use consistent hashing to determine shard
-    hash_value = hashlib.md5(short_url.encode()).hexdigest()
-    shard_id = int(hash_value[:2], 16) % NUM_SHARDS
-    return f"shard_{shard_id}"
-```
-
-### Caching
-
-```python
-import redis
-
-class URLCache:
-    def __init__(self):
-        self.redis_client = redis.Redis(host='localhost', port=6379, db=0)
-    
-    def get_url(self, short_url):
-        # Try cache first
-        cached_url = self.redis_client.get(short_url)
-        if cached_url:
-            return cached_url.decode()
-        
-        # Cache miss - get from database
-        original_url = self.get_from_database(short_url)
-        if original_url:
-            # Cache for 1 hour
-            self.redis_client.setex(short_url, 3600, original_url)
-        
-        return original_url
-```
-
-### Rate Limiting
-
-```python
-from collections import defaultdict, deque
-import time
-
-class RateLimiter:
-    def __init__(self, max_requests=100, window_seconds=60):
-        self.max_requests = max_requests
-        self.window_seconds = window_seconds
-        self.requests = defaultdict(deque)
-    
-    def is_allowed(self, client_id):
-        now = time.time()
-        client_requests = self.requests[client_id]
-        
-        # Remove old requests outside window
-        while client_requests and client_requests[0] <= now - self.window_seconds:
-            client_requests.popleft()
-        
-        # Check if under limit
-        if len(client_requests) < self.max_requests:
-            client_requests.append(now)
-            return True
-        
-        return False
-```
-
-### URL Expiration Service
-
-```python
-import schedule
-import time
-from datetime import datetime, timedelta
-
-class URLExpirationService:
-    def __init__(self, database):
-        self.db = database
-    
-    def check_expired_urls(self):
-        """Run every 24 hours to check for expired URLs"""
-        current_time = datetime.utcnow()
-        
-        # Find URLs that have expired
-        expired_urls = self.db.find_urls_where({
-            'expiresAt': {'$lt': current_time},
-            'isActive': True
-        })
-        
-        for url in expired_urls:
-            # Mark as inactive
-            self.db.update_url(url['shortUrl'], {'isActive': False})
-    
-    def cleanup_expired_urls(self):
-        """Actually delete expired URLs (run less frequently)"""
-        cutoff_date = datetime.utcnow() - timedelta(days=30)  # Keep for 30 days after expiration
-        
-        deleted_count = self.db.delete_urls_where({
-            'expiresAt': {'$lt': cutoff_date},
-            'isActive': False
-        })
-        
-        print(f"Cleaned up {deleted_count} expired URLs")
-    
-    def start_scheduler(self):
-        """Start the background scheduler"""
-        # Check for expired URLs every 24 hours
-        schedule.every(24).hours.do(self.check_expired_urls)
-        
-        # Clean up old expired URLs every week
-        schedule.every().week.do(self.cleanup_expired_urls)
-        
-        while True:
-            schedule.run_pending()
-            time.sleep(3600)  # Check every hour
-```
-
-## Summary
-
-- **High Performance**: Sub-100ms response times with caching
-- **Scalability**: Handles 100M DAU with horizontal scaling
-- **Reliability**: 99.9% availability with redundancy
-- **Cost Efficiency**: Optimized resource usage with caching and CDN
-
-## Reference Materials
-
-- [Design Bit.ly](https://www.hellointerview.com/learn/system-design/problem-breakdowns/bitly)
+- [Hello Interview - Design a URL shortener like Bit.ly](https://www.hellointerview.com/learn/system-design/problem-breakdowns/bitly)
 - [Design a URL Shortener (Bitly) - System Design Interview](https://www.youtube.com/watch?v=qSJAvd5Mgio)
 - [Beginner System Design Interview: Design Bitly](https://www.youtube.com/watch?v=iUU4O1sWtJA)
