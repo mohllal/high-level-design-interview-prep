@@ -1,27 +1,17 @@
 ---
 title: "Messaging patterns"
 concepts:
-  - message-queues
+  - queues-vs-topics-vs-streams
   - publish-subscribe
-  - topics-and-subscriptions
-  - fan-out
-  - request-reply-pattern
   - competing-consumers
-  - push-vs-pull-delivery
   - delivery-semantics
   - dead-letter-queue
   - idempotent-consumers
-  - transactional-outbox
   - retention-and-replay
   - event-schema-design
-  - event-carried-state-transfer
-  - event-streaming
 related:
+  - 05-messaging-and-processing/02-event-driven-architecture.md
   - 01-communication/05-communication-patterns.md
-  - 01-communication/06-realtime-communication-patterns.md
-  - 02-scalability-and-reliability/03-reliability.md
-  - 02-scalability-and-reliability/10-resilience.md
-  - 02-scalability-and-reliability/12-observability.md
   - 06-architecture-patterns/10-transactional-outbox.md
   - 08-deep-dives/01-kafka.md
 ---
@@ -39,7 +29,7 @@ For the broader synchronous versus asynchronous choice, see [Communication Patte
 - **Availability decoupling**: The producer keeps working while the consumer is down
 - **Burst absorption**: The broker buffers, so a spike in traffic does not have to become a spike in consumer load
 - **Independent scaling**: Producers and consumers scale on their own metrics
-- **Loose coupling and fan-out**: With a topic, the publisher names an event, not a destination; a new consumer is a new subscription, not a producer deployment
+- **Loose coupling and fan-out**: With a topic, the publisher names an event, not a destination. A new consumer is a new subscription, not a producer deployment
 - **Failure handling**: Retries, dead-lettering, and delayed processing come built in
 
 The cost is that no single call stack spans the flow. Debugging, tracing, and reasoning about end-to-end completion all get harder, and the producer no longer learns whether anything downstream succeeded.
@@ -51,8 +41,8 @@ Messaging is a poor fit when the caller needs an immediate, strongly consistent 
 - **Producer / publisher**: Sends a message to a channel. Fire-and-forget beyond the broker's write acknowledgement
 - **Consumer / subscriber**: Reads and processes messages
 - **Broker**: Stores, routes, and delivers messages (RabbitMQ, SQS, Kafka, Google Pub/Sub, SNS, NATS)
-- **Queue**: Point-to-point channel; each message is processed by one consumer
-- **Topic**: Publish-subscribe channel; each message is delivered to every subscription. The unit of routing and, usually, of schema
+- **Queue**: Point-to-point channel. Each message is processed by one consumer
+- **Topic**: Publish-subscribe channel. Each message is delivered to every subscription. The unit of routing and, usually, of schema
 - **Subscription**: A named consumer's view of a topic, with its own delivery position and acknowledgement state
 - **Message**: Payload plus headers/metadata (id, type, timestamp, correlation id)
 
@@ -142,7 +132,7 @@ Different brokers name this differently, but the mechanism is the same:
 | AWS SNS + SQS  | SNS topic       | One SQS queue per fan-out | Any number of queue consumers |
 | RabbitMQ       | Fanout exchange | Bound queue               | Competing consumers per queue |
 
-Because each subscription tracks its own position and acknowledgements, subscriptions fail independently. A broken analytics consumer builds lag on its own subscription; it does not stall inventory, and it does not stop publishers.
+Because each subscription tracks its own position and acknowledgements, subscriptions fail independently. A broken analytics consumer builds lag on its own subscription. It does not stall inventory, and it does not stop publishers.
 
 ### Request-reply
 
@@ -199,7 +189,7 @@ Design implications:
 - Assume any worker can get any message
 - Do not rely on global order
 - Limit prefetch so one slow worker does not grab too much work
-- Make handlers idempotent; redelivery will happen
+- Make handlers idempotent, because redelivery will happen
 
 **Best fit:** CPU/IO-bound job processing with no strict per-entity order.
 
@@ -209,10 +199,10 @@ Brokers deliver in one of two directions, and the choice determines who controls
 
 | Aspect         | Push (broker calls the consumer)           | Pull (consumer fetches from the broker)     |
 | -------------- | ------------------------------------------ | ------------------------------------------- |
-| Flow control   | Broker's problem; needs consumer feedback  | Consumer's problem; it fetches what it can  |
+| Flow control   | Broker's problem, needs consumer feedback  | Consumer's problem, it fetches what it can  |
 | Consumer setup | Must expose a reachable endpoint           | Only needs outbound connectivity            |
-| Latency        | Lowest; delivered as produced              | Bounded by fetch interval or long poll      |
-| Batching       | Harder; often one message per call         | Natural; fetch many messages per round trip |
+| Latency        | Lowest, delivered as produced              | Bounded by fetch interval or long poll      |
+| Batching       | Harder, often one message per call         | Natural, fetch many messages per round trip |
 | Examples       | SNS to HTTP, webhooks, Google Pub/Sub push | Kafka, SQS, Google Pub/Sub pull             |
 
 Pull is the safer default for high-throughput internal consumers, because backpressure is automatic: a saturated consumer simply stops fetching and lag becomes visible. Push suits low-volume delivery to endpoints you do not control, which is what a webhook is.
@@ -237,7 +227,7 @@ sequenceDiagram
 
 | Guarantee     | Ack timing        | Failure result   | Cost                                     |
 | ------------- | ----------------- | ---------------- | ---------------------------------------- |
-| At-most-once  | Before processing | Message lost     | Cheapest; no retry machinery             |
+| At-most-once  | Before processing | Message lost     | Cheapest, no retry machinery             |
 | At-least-once | After processing  | Message repeated | Retries, redelivery, idempotent handlers |
 | Exactly-once  | Coordinated       | Neither          | Transactions or deduplication state      |
 
@@ -376,14 +366,14 @@ graph TD
 
 ### Partitioning
 
-- Spread load across partitions for throughput; total consumer parallelism is capped by partition count
+- Spread load across partitions for throughput. Total consumer parallelism is capped by partition count
 - Choose a key with even distribution. A hot key (one large tenant, one popular product) creates a hot partition that no amount of scaling fixes
 - Partition count is hard to change after the fact, because rehashing moves keys and breaks per-key ordering during the transition
 
 ### Backpressure
 
-- Slow consumers create lag; unbounded queues hide the problem until memory or disk runs out
-- Lag (messages behind, or age of the oldest unprocessed message) is the primary health metric; alert on its trend, not a single threshold, and see [Observability](../02-scalability-and-reliability/12-observability.md)
+- Slow consumers create lag, and unbounded queues hide the problem until memory or disk runs out
+- Lag (messages behind, or age of the oldest unprocessed message) is the primary health metric. Alert on its trend, not a single threshold, and see [Observability](../02-scalability-and-reliability/12-observability.md)
 - Bound queue depth, and apply load shedding or scale-out before the broker saturates
 - Prefetch or QoS limits how many unacked messages a consumer can hold, which stops one worker from claiming a batch it cannot finish
 
@@ -395,13 +385,13 @@ These are all called "messaging," but they solve different problems.
 | ------------------- | ---------------------------------------- | ------------------------------------ | ----------------------------------------- |
 | Semantics           | A unit of work to perform                | A fact that happened                 | A fact that happened, kept as history     |
 | Delivery            | One consumer gets each message           | Every subscription gets a copy       | Every consumer group reads every record   |
-| Producer intent     | Dispatch; knows work must be done        | Announce; does not know the audience | Announce; does not know the audience      |
+| Producer intent     | Dispatch, knows work must be done        | Announce, does not know the audience | Announce, does not know the audience      |
 | Adding a consumer   | Splits the existing work, not a copy     | New subscription, no producer change | New consumer group, no producer change    |
 | Retention           | Until acked (plus a short retry window)  | Until each subscription acks         | Hours to days (or longer) by policy       |
-| Replay              | Limited; usually needs a DLQ/replay tool | Limited; some brokers support seek   | First-class: rewind the offset            |
+| Replay              | Limited, usually needs a DLQ/replay tool | Limited, some brokers support seek   | First-class: rewind the offset            |
 | Competing consumers | Native                                   | Within a subscription                | Consumer groups (one owner per partition) |
 
-Use a **queue** when a unit of work should be processed once by one worker. Use a **topic** when several systems must react to the same fact. Use a **stream** when consumers also need retention and replay.
+Use a **queue** when a unit of work should be processed once by one worker. Use a **topic** when several systems must react to the same fact. Use a **stream** when consumers also need retention and replay, or need to compute over the flow of events with windows and aggregations (see [stream processing](./05-stream-processing.md)).
 
 The shapes compose naturally: a topic fans out to per-consumer queues (SNS to SQS), each of which is then a normal work queue.
 
@@ -451,7 +441,7 @@ A workable event envelope separates metadata from payload:
 Design guidelines:
 
 - **Name events as facts in the past tense** (`order.placed`, `payment.settled`). An event that reads like an instruction (`send.email`) is a command aimed at one consumer, and belongs on a queue
-- **Evolve additively**: New optional fields are safe; removing or renaming a field, or narrowing a type, is a new version. Consumers must ignore unknown fields for this to hold
+- **Evolve additively**: New optional fields are safe. Removing or renaming a field, or narrowing a type, is a new version. Consumers must ignore unknown fields for this to hold
 - **Version explicitly** and publish both versions during a migration, since you cannot redeploy every consumer at once
 - **Enforce schemas at publish time** with a registry or shared definitions, rather than discovering breakage in a consumer at 3am
 
@@ -467,10 +457,10 @@ A practical middle ground is to carry the fields that consumers demonstrably nee
 ## Common pitfalls
 
 - **Using a topic as a command channel**: Publishing `send.welcome.email` and letting exactly one service subscribe is a queue wearing a topic's clothes. It breaks the moment a second subscriber appears
-- **Unbounded fan-out**: Every new subscription multiplies broker load and duplicate handling; subscriptions need the same review a new API client would get
+- **Unbounded fan-out**: Every new subscription multiplies broker load and duplicate handling. Subscriptions need the same review a new API client would get
 - **Ignoring consumer lag**: Lag is the primary health signal for a queue or subscription, and it is invisible unless you alert on it
 - **No dead-letter path**: Without one, a poison message either blocks the channel or is silently dropped
-- **Untraceable flows**: Without a correlation ID propagated through every hop, an asynchronous failure is nearly impossible to reconstruct; see [Observability](../02-scalability-and-reliability/12-observability.md)
+- **Untraceable flows**: Without a correlation ID propagated through every hop, an asynchronous failure is nearly impossible to reconstruct. See [Observability](../02-scalability-and-reliability/12-observability.md)
 
 ## Pattern selection checklist
 

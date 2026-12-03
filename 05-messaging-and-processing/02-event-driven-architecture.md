@@ -5,18 +5,12 @@ concepts:
   - event-notification
   - event-carried-state-transfer
   - choreography-vs-orchestration
-  - event-bus
-  - event-ordering
-  - idempotent-consumers
-  - event-schema-versioning
+  - eventual-consistency-and-ordering
 related:
-  - 06-architecture-patterns/03-microservices-architecture.md
+  - 05-messaging-and-processing/01-messaging-patterns.md
+  - 06-architecture-patterns/06-event-sourcing.md
   - 06-architecture-patterns/09-saga.md
   - 06-architecture-patterns/10-transactional-outbox.md
-  - 06-architecture-patterns/06-event-sourcing.md
-  - 06-architecture-patterns/07-cqrs.md
-  - 05-messaging-and-processing/01-messaging-patterns.md
-  - 08-deep-dives/01-kafka.md
 ---
 
 # Event-driven architecture (EDA)
@@ -74,18 +68,18 @@ The single most common modelling mistake in an event-driven system is publishing
 | ------------ | ------------------------------------ | ------------------------------------ |
 | Meaning      | A fact that already happened         | A request for something to happen    |
 | Naming       | Past tense (`OrderPlaced`)           | Imperative (`PlaceOrder`)            |
-| Audience     | Anyone interested; zero to many      | Exactly one handler                  |
+| Audience     | Anyone interested, zero to many      | Exactly one handler                  |
 | Can it fail? | No, it is already true               | Yes, it can be rejected              |
 | Coupling     | Producer knows nothing about readers | Sender knows the receiver exists     |
 | Channel      | Topic, fan-out                       | Queue or direct call, point-to-point |
 
-Publishing `SendWelcomeEmail` to a topic that exactly one service subscribes to is a command wearing an event's clothes; it breaks as soon as a second subscriber appears. Publishing `UserRegistered` and letting the email service decide what to do with it is the event-driven version of the same feature.
+Publishing `SendWelcomeEmail` to a topic that exactly one service subscribes to is a command wearing an event's clothes. It breaks as soon as a second subscriber appears. Publishing `UserRegistered` and letting the email service decide what to do with it is the event-driven version of the same feature.
 
 This vocabulary is shared across the whole family of patterns in this folder: [CQRS](../06-architecture-patterns/07-cqrs.md) separates the command side from the query side, and [Event Sourcing](../06-architecture-patterns/06-event-sourcing.md) persists the resulting events as the system of record.
 
 ## Event patterns
 
-There are three broadly useful shapes for an event, distinguished by how much state they carry and how much of the system's truth they own. They are not exclusive; a large system typically uses all three in different places.
+There are three broadly useful shapes for an event, distinguished by how much state they carry and how much of the system's truth they own. They are not exclusive. A large system typically uses all three in different places.
 
 ```mermaid
 graph LR
@@ -184,11 +178,12 @@ Treat it as an option for the services whose history is genuinely part of the do
 ## Coordination patterns
 
 Once several services react to each other's events, a multi-step business process emerges. There are two ways to make that process happen, and the choice is one of the load-bearing decisions in an event-driven design.
-The full treatment of both — compensation, idempotency, orchestrator state, and a complete trade-off table — is in [saga](../06-architecture-patterns/09-saga.md); this section covers only the general coordination shape and how it differs from that pattern's specific concerns.
+
+The full treatment of both (compensation, idempotency, orchestrator state, and a complete trade-off table) is in [saga](../06-architecture-patterns/09-saga.md). This section covers only the general coordination shape.
 
 ### Choreography (decentralized)
 
-Each service subscribes to the events it cares about and emits its own. No component owns the workflow; the workflow is the emergent result of the subscriptions.
+Each service subscribes to the events it cares about and emits its own. No component owns the workflow. The workflow is the emergent result of the subscriptions.
 
 ```mermaid
 sequenceDiagram
@@ -248,7 +243,8 @@ sequenceDiagram
 ```
 
 Note the vocabulary shift in the orchestration diagram: the coordinator sends **commands** (`Reserve Items`) and receives **replies**, while choreography moves purely on **events**.
-That distinction is the practical difference between the two, not just a drawing convention — it is also why choreography composes naturally with the rest of this document (everything is an event) while orchestration introduces a component that speaks a second, command-based vocabulary.
+
+That distinction is the practical difference between the two, not just a drawing convention. It is also why choreography composes naturally with the rest of this document (everything is an event), while orchestration introduces a component that speaks a second, command-based vocabulary.
 
 A rough rule: choreography for flows of two or three steps with no compensation, orchestration once the process has branches, timeouts, or work that must be undone. When steps span services and each needs a compensating action on failure, that orchestrated flow has a name and a full treatment of its own: see [saga](../06-architecture-patterns/09-saga.md) for the pros, cons, and implementation of both coordination styles in that context.
 
@@ -314,12 +310,12 @@ Use the [Transactional Outbox](../06-architecture-patterns/10-transactional-outb
 
 ## Consistency, ordering, and duplicates
 
-An event-driven system is eventually consistent by construction. Consumers see a fact some time after it became true, and there is no moment at which the whole system agrees on the current state. That is the trade being made deliberately: availability and independent scaling in exchange for a consistency window. [CAP and PACELC](../04-distributed-systems/05-cap-and-pacelc-theorems.md) frames why the trade is unavoidable rather than a design flaw.
+An event-driven system is eventually consistent by construction. Consumers see a fact some time after it became true, and there is no moment at which the whole system agrees on the current state. That is the trade being made deliberately: availability and independent scaling in exchange for a consistency window. [CAP and PACELC](../04-distributed-systems/06-cap-and-pacelc.md) frames why the trade is unavoidable rather than a design flaw.
 
 Three consequences follow, and every event-driven design has to answer them:
 
 - **Events arrive out of order.** Ordering is usually guaranteed only within a partition or a single stream key, never globally.
-- **Events arrive more than once.** At-least-once is the delivery guarantee you should assume; handlers must be idempotent. See [messaging patterns](./01-messaging-patterns.md) for delivery semantics and the dedup techniques.
+- **Events arrive more than once.** At-least-once is the delivery guarantee you should assume, so handlers must be idempotent. See [messaging patterns](./01-messaging-patterns.md) for delivery semantics and the dedup techniques.
 - **Events sometimes cannot be processed at all.** A poison message needs a dead-letter path, or it blocks the consumer forever.
 
 ```mermaid
@@ -344,13 +340,13 @@ Practical defences, in rough order of preference:
 - **Partition by entity key** so all events for one entity land on one partition and are delivered in order. This solves ordering for the case that usually matters.
 - **Carry a version or sequence number** in the event and have consumers ignore anything older than what they have already applied.
 - **Make handlers commutative** where you can, so order stops mattering (incrementing a counter rather than setting a total).
-- **Buffer and reorder** only as a last resort; it needs a timeout, and the timeout is a guess.
+- **Buffer and reorder** only as a last resort. It needs a timeout, and the timeout is a guess.
 
 ## Design guidelines
 
-- **Model events as business facts, not database operations**. `DatabaseRecordInserted`, `CacheUpdated`, and `LogEntryCreated` leak the producer's implementation into every consumer's contract; `OrderPlaced`, `PaymentProcessed`, and `CustomerRegistered` do not.
+- **Model events as business facts, not database operations**. `DatabaseRecordInserted`, `CacheUpdated`, and `LogEntryCreated` leak the producer's implementation into every consumer's contract. `OrderPlaced`, `PaymentProcessed`, and `CustomerRegistered` do not.
 - **Name events in the past tense**. If the name reads as an instruction, it is a command and belongs on a point-to-point channel.
-- **Version events and evolve additively**. New optional fields are safe; removing, renaming, or narrowing a field is a new version, and both versions have to be published while consumers migrate.
+- **Version events and evolve additively**. New optional fields are safe. Removing, renaming, or narrowing a field is a new version, and both versions have to be published while consumers migrate.
 - **Make every handler idempotent**. At-least-once delivery makes duplicates a certainty, not an edge case.
 - **Give every event a correlation ID and propagate it**. An asynchronous failure that cannot be traced across hops is close to undebuggable.
 - **Give every consumer a retry policy and a dead-letter queue**, and alert on DLQ depth rather than treating it as an archive.
@@ -398,14 +394,14 @@ graph LR
 
 ### The distributed monolith with extra latency
 
-Replacing synchronous calls with events, but keeping a flow that still requires every step to complete before anything is useful, produces a system with all the coupling of the original and none of the debuggability. If the caller has to wait for the result anyway, a synchronous call is the more honest design; see [Microservices Architecture](../06-architecture-patterns/03-microservices-architecture.md).
+Replacing synchronous calls with events, but keeping a flow that still requires every step to complete before anything is useful, produces a system with all the coupling of the original and none of the debuggability. If the caller has to wait for the result anyway, a synchronous call is the more honest design. See [Microservices Architecture](../06-architecture-patterns/03-microservices-architecture.md).
 
 ## Interview talking points
 
-- Distinguish the three event patterns by what the payload carries: notification (an ID, forcing a callback), state transfer (the data itself), event sourcing (the event *is* the state — there is no other copy).
-- Choreography versus orchestration is a trade of implicit versus explicit workflow ownership. Justify the choice by step count, branching, and whether compensation is needed — and cite [saga](../06-architecture-patterns/09-saga.md) as the full treatment once compensation enters the picture.
-- Say what consistency is given up (eventual, not immediate) and name the concrete mechanisms that make it tolerable: partition-by-key ordering, version numbers, idempotent consumers — not just the word "eventually".
-- A broker-based event bus buys durability and replay at the cost of infrastructure; an in-process bus is simpler but loses both the moment the process dies mid-delivery.
+- Distinguish the three event patterns by what the payload carries: notification (an ID, forcing a callback), state transfer (the data itself), event sourcing (the event *is* the state, and there is no other copy).
+- Choreography versus orchestration is a trade of implicit versus explicit workflow ownership. Justify the choice by step count, branching, and whether compensation is needed, and cite [saga](../06-architecture-patterns/09-saga.md) as the full treatment once compensation enters the picture.
+- Say what consistency is given up (eventual, not immediate) and name the concrete mechanisms that make it tolerable: partition-by-key ordering, version numbers, idempotent consumers, not just the word "eventually".
+- A broker-based event bus buys durability and replay at the cost of infrastructure. An in-process bus is simpler but loses both the moment the process dies mid-delivery.
 - Name the distributed-monolith failure mode: a synchronous request chain hidden behind asynchronous transport is not decoupled, it is just slower and harder to trace.
 - Raise the dual-write problem unprompted: a service cannot atomically update its own state and publish an event without either an outbox or accepting at-least-once duplicates downstream.
 

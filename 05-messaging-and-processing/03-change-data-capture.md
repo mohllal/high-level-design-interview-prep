@@ -11,7 +11,6 @@ concepts:
 related:
   - 06-architecture-patterns/10-transactional-outbox.md
   - 04-distributed-systems/02-database-replication.md
-  - 08-deep-dives/02-postgres.md
   - 08-deep-dives/01-kafka.md
   - 05-messaging-and-processing/01-messaging-patterns.md
 ---
@@ -20,7 +19,7 @@ related:
 
 Change data capture (CDC) turns a database's own change log into a stream of events that other systems can consume. Every committed insert, update, and delete becomes a message describing what changed, in commit order, without the writing application knowing that anyone is listening.
 
-The key move is that CDC does not invent a change-tracking mechanism. It reads the log the database already writes for durability and replication — the PostgreSQL WAL, the MySQL binlog, the MongoDB oplog — so it inherits completeness and ordering from a component the database cannot function without.
+The key move is that CDC does not invent a change-tracking mechanism. It reads the log the database already writes for durability and replication (the PostgreSQL WAL, the MySQL binlog, the MongoDB oplog), so it inherits completeness and ordering from a component the database cannot function without.
 
 [Transactional outbox](../06-architecture-patterns/10-transactional-outbox.md) introduces CDC as one way to publish outbox rows. That is a single application of it. This document is the general pattern: what CDC reads, how a pipeline is assembled, how a new consumer bootstraps, what the delivery guarantee actually is, and the operational failure modes that make CDC a database problem as much as a messaging one.
 
@@ -49,7 +48,7 @@ graph TD
     APP -.-> NOTE
 ```
 
-The naive version is a **dual write**: commit the row, then update the cache, then call the indexer. It fails the same way every dual write fails — a crash or a timeout after the commit leaves the other systems permanently wrong, and no ordering of the calls closes the gap. [Transactional outbox](../06-architecture-patterns/10-transactional-outbox.md#the-dual-write-problem) covers why in detail.
+The naive version is a **dual write**: commit the row, then update the cache, then call the indexer. It fails the same way every dual write fails. A crash or a timeout after the commit leaves the other systems permanently wrong, and no ordering of the calls closes the gap. [Transactional outbox](../06-architecture-patterns/10-transactional-outbox.md#the-dual-write-problem) covers why in detail.
 
 Even when the delivery problem is solved, a second problem remains: the producer has to know its consumers. Every new downstream system means a change to the order service, a redeploy, and another failure path in its hot loop.
 
@@ -78,7 +77,7 @@ Every durable database already maintains an ordered, committed record of changes
 | Oracle          | Redo log                                         | LogMiner or XStream                                                            |
 | SQL Server      | Change tables populated from the transaction log | Query the CDC capture tables                                                   |
 
-The mechanism these logs exist for is described in [database replication](../04-distributed-systems/02-database-replication.md#how-the-bytes-move), and the PostgreSQL specifics — LSNs, write-ahead ordering, why the log is the source of truth and the data files a materialized cache of it — in [PostgreSQL internals](../08-deep-dives/02-postgres.md#wal).
+The mechanism these logs exist for is described in [database replication](../04-distributed-systems/02-database-replication.md#how-the-bytes-move), and the PostgreSQL specifics (LSNs, write-ahead ordering, why the log is the source of truth and the data files a materialized cache of it) are in [PostgreSQL internals](../08-deep-dives/02-postgres.md#wal).
 
 The consequence is worth stating explicitly, because it is the reason CDC is trustworthy at all:
 
@@ -127,12 +126,13 @@ A change event is a row-level fact, not a domain event. A typical Debezium envel
 
 Four fields carry most of the weight:
 
-- **`op`**: The operation — `c` (create), `u` (update), `d` (delete), `r` (read, emitted during the initial snapshot).
-- **`before` and `after`**: The row image on each side of the change. What `before` actually contains is configurable and is the subject of a common outage; see [delivery semantics](#delivery-semantics-and-what-the-events-carry).
+- **`op`**: The operation: `c` (create), `u` (update), `d` (delete), `r` (read, emitted during the initial snapshot).
+- **`before` and `after`**: The row image on each side of the change. What `before` actually contains is configurable and is the subject of a common outage. See [delivery semantics](#delivery-semantics-and-what-the-events-carry).
 - **`source.lsn`** (or binlog file plus position): The position in the log. This is the event's identity and the connector's checkpoint.
 - **`source.snapshot`**: Whether this event came from the bootstrap snapshot or from live streaming.
 
-This shape is also the pattern's main limitation. A CDC event says a column went from `PENDING` to `PAID`; it does not say the payment was captured by a retry after a gateway timeout. Row diffs are a projection of intent, not intent itself — the distinction [event sourcing](../06-architecture-patterns/06-event-sourcing.md) is built on.
+This shape is also the pattern's main limitation. A CDC event says a column went from `PENDING` to `PAID`. It does not say the payment was captured by a retry after a gateway timeout. Row diffs are a projection of intent, not intent itself, which is the distinction [event sourcing](../06-architecture-patterns/06-event-sourcing.md) is built on.
+
 If consumers need business meaning rather than row deltas, emit real events through an [outbox](../06-architecture-patterns/10-transactional-outbox.md) and let CDC carry that table instead.
 
 ## Architecture
@@ -167,8 +167,8 @@ graph LR
 ```
 
 - **Source connector**: Attaches to the database's log and converts each change into an event. Debezium is the dominant open-source implementation, running as a Kafka Connect plugin (or embedded as a library, or standalone through Debezium Server).
-- **Distribution layer**: Almost always Kafka, because CDC needs exactly what a log-structured broker provides — durable retention, replay from an arbitrary offset, per-key ordering, and consumers that own their cursors. See [Kafka architecture](../08-deep-dives/01-kafka.md#consumers-own-the-cursor). One topic per source table is the default layout, keyed by primary key.
-- **Sink connectors and consumers**: Apply the changes downstream. Some are off-the-shelf connectors (Elasticsearch, JDBC, S3, Snowflake); some are ordinary application consumers that interpret the changes themselves.
+- **Distribution layer**: Almost always Kafka, because CDC needs exactly what a log-structured broker provides: durable retention, replay from an arbitrary offset, per-key ordering, and consumers that own their cursors. See [Kafka architecture](../08-deep-dives/01-kafka.md#consumers-own-the-cursor). One topic per source table is the default layout, keyed by primary key.
+- **Sink connectors and consumers**: Apply the changes downstream. Some are off-the-shelf connectors (Elasticsearch, JDBC, S3, Snowflake), and some are ordinary application consumers that interpret the changes themselves.
 
 Two properties fall out of that arrangement and are worth naming in an interview:
 
@@ -305,7 +305,8 @@ stateDiagram-v2
     end note
 ```
 
-The consumer-side answer is the standard one — see [delivery semantics](./01-messaging-patterns.md#delivery-semantics) and [idempotent consumer](./01-messaging-patterns.md#idempotent-consumer). CDC makes idempotency unusually easy, because change events are keyed by primary key and carry the full row image: applying `after` twice is an upsert, and upserts are naturally idempotent.
+The consumer-side answer is the standard one. See [delivery semantics](./01-messaging-patterns.md#delivery-semantics) and [idempotent consumer](./01-messaging-patterns.md#idempotent-consumer). CDC makes idempotency unusually easy, because change events are keyed by primary key and carry the full row image. Applying `after` twice is an upsert, and upserts are naturally idempotent.
+
 That is a real advantage over generic messaging, where the payload may be a delta that cannot be applied twice.
 
 Ordering has one guarantee and one common misreading:
@@ -341,7 +342,7 @@ Decide this per table before the first consumer is built. Turning `REPLICA IDENT
 
 ## Schema evolution
 
-The source schema will change. Someone adds a column, renames one, drops one, or widens a type — and unlike an outbox, where the event payload is a deliberate contract, a CDC event's shape is the table's shape. A migration on the source is a change to a public interface every consumer depends on.
+The source schema will change. Someone adds a column, renames one, drops one, or widens a type. Unlike an outbox, where the event payload is a deliberate contract, a CDC event's shape is the table's shape. A migration on the source is a change to a public interface every consumer depends on.
 
 The standard answer is a **schema registry**: the connector registers the schema of each topic's records, producers reference it by ID, and consumers fetch it to deserialize. The registry then enforces a compatibility rule before a new schema version is allowed.
 
@@ -356,10 +357,10 @@ The standard answer is a **schema registry**: the connector registers the schema
 
 Practical rules that keep this manageable:
 
-- **Additive changes are safe; renames are not.** A rename is a delete plus an add, and every consumer that referenced the old name breaks. Add the new column, dual-populate it, migrate consumers, then drop the old one — three deploys, in that order.
+- **Additive changes are safe, renames are not.** A rename is a delete plus an add, and every consumer that referenced the old name breaks. Add the new column, dual-populate it, migrate consumers, then drop the old one. That is three deploys, in that order.
 - **Never let a consumer deserialize with `SELECT *` semantics.** Consumers should read the fields they need and ignore the rest, so a new column is a non-event rather than a deployment.
-- **Watch the type widening.** `INT` to `BIGINT` is compatible in most registries; `VARCHAR` to `INT` is not, and neither is adding a `NOT NULL` column without a default.
-- **DDL history is part of the connector's state.** MySQL connectors keep a schema history topic so they can parse binlog rows recorded under an older table definition. Losing that topic means the connector cannot resume and must re-snapshot; treat it as durable state, not scratch space.
+- **Watch the type widening.** `INT` to `BIGINT` is compatible in most registries. `VARCHAR` to `INT` is not, and neither is adding a `NOT NULL` column without a default.
+- **DDL history is part of the connector's state.** MySQL connectors keep a schema history topic so they can parse binlog rows recorded under an older table definition. Losing that topic means the connector cannot resume and must re-snapshot. Treat it as durable state, not scratch space.
 
 ## Operational concerns
 
@@ -372,7 +373,7 @@ A PostgreSQL replication slot guarantees the primary will keep every WAL segment
 A connector that is stopped, crash-looping, or simply forgotten leaves its slot in place, and the primary keeps WAL forever:
 
 1. WAL accumulates in `pg_wal` and the primary's disk fills.
-2. The slot's `xmin` also holds back the vacuum horizon, so dead tuples cannot be reclaimed and tables bloat while this is happening. See [VACUUM](../08-deep-dives/02-postgres.md#vacuum) — an abandoned replication slot is listed there as one of the three things that stall cleanup database-wide.
+2. The slot's `xmin` also holds back the vacuum horizon, so dead tuples cannot be reclaimed and tables bloat while this is happening. See [VACUUM](../08-deep-dives/02-postgres.md#vacuum), where an abandoned replication slot is listed as one of the three things that stall cleanup database-wide.
 3. When the disk fills, the primary stops accepting writes. The application outage is caused by a pipeline nobody was watching.
 
 This is the same warning [database replication](../04-distributed-systems/02-database-replication.md#how-the-bytes-move) gives about a dead replica holding a slot open, and the same retention hazard [multi-region replication](../04-distributed-systems/04-multi-region-replication.md#operating-multi-region) raises for cross-region followers. CDC just makes it likelier, because a connector is easier to forget than a database server.
@@ -396,24 +397,24 @@ Three mitigations, in order of preference:
 
 ### Connector failover and restart
 
-The connector stores its position (LSN, binlog coordinates, or resume token) in a durable offset store — a Kafka topic when running on Kafka Connect. On restart it resumes from the last committed offset, republishing anything that was in flight.
+The connector stores its position (LSN, binlog coordinates, or resume token) in a durable offset store, which is a Kafka topic when running on Kafka Connect. On restart it resumes from the last committed offset, republishing anything that was in flight.
 
 - **Only one connector per slot.** Two connectors on one slot is a data race, not redundancy. High availability comes from Kafka Connect restarting the task on another worker, not from running two copies.
-- **Failover of the source database matters.** A physical standby promoted to primary does not automatically carry the logical slot's position; depending on version and setup, the connector may need to be recreated and re-snapshot. Test this before you need it, because "the database failed over cleanly and the CDC pipeline silently restarted from empty" is a bad thing to learn during an incident.
+- **Failover of the source database matters.** A physical standby promoted to primary does not automatically carry the logical slot's position. Depending on version and setup, the connector may need to be recreated and re-snapshot. Test this before you need it, because "the database failed over cleanly and the CDC pipeline silently restarted from empty" is a bad thing to learn during an incident.
 - **Offsets are the only progress record.** Nothing is written back to the source tables, which is why CDC avoids the update churn and vacuum pressure that a polling relay creates on an outbox table.
 
 ### Monitoring lag
 
 Lag in a CDC pipeline is not one number. Measure it in three places, because they fail differently:
 
-| Metric                | Where it comes from                                           | What it means when it rises                                 |
-| --------------------- | ------------------------------------------------------------- | ----------------------------------------------------------- |
-| Retained WAL per slot | `pg_replication_slots`                                        | The connector is not consuming; disk and vacuum are at risk |
-| Capture lag           | Connector metrics: now minus `source.ts_ms` of the last event | The connector is behind the database                        |
-| Consumer lag          | Broker consumer group offsets                                 | The sink is behind the broker, so downstream state is stale |
-| End-to-end latency    | Sink timestamp minus `source.ts_ms`                           | What a user actually experiences as staleness               |
+| Metric                | Where it comes from                                           | What it means when it rises                                    |
+| --------------------- | ------------------------------------------------------------- | -------------------------------------------------------------- |
+| Retained WAL per slot | `pg_replication_slots`                                        | The connector is not consuming, so disk and vacuum are at risk |
+| Capture lag           | Connector metrics: now minus `source.ts_ms` of the last event | The connector is behind the database                           |
+| Consumer lag          | Broker consumer group offsets                                 | The sink is behind the broker, so downstream state is stale    |
+| End-to-end latency    | Sink timestamp minus `source.ts_ms`                           | What a user actually experiences as staleness                  |
 
-Alert on the first one hardest. Consumer lag degrades a search index; retained WAL takes down the primary.
+Alert on the first one hardest. Consumer lag degrades a search index, but retained WAL takes down the primary.
 
 ## CDC vs outbox vs dual write
 
@@ -434,9 +435,8 @@ Dual write is not a trade-off, it is a bug: the two writes cannot be made atomic
 Outbox and CDC are not mutually exclusive, and the best version of each is often the two combined:
 
 - **Outbox alone** with a polling relay is the simplest thing that works, portable across databases, and requires no new infrastructure. Its costs are publish latency and update churn on an OLTP table.
-- **CDC alone** over the business tables needs no application change at all, which is why it is the standard answer for systems you cannot modify — legacy applications, vendor databases, and anything that must be integrated without a code deploy. Its cost is that consumers receive row diffs and are therefore coupled to the source schema.
-- **CDC over the outbox table** gets both: the application still writes a deliberately designed event into its own transaction, and the connector reads that table's inserts from the log instead of polling. Debezium's outbox event router exists precisely for this, and it is where high-throughput systems tend to land.
-  Some implementations even delete the outbox row in the same transaction that inserts it — the insert is already in the log, so the event is captured while the table stays empty.
+- **CDC alone** over the business tables needs no application change at all, which is why it is the standard answer for systems you cannot modify: legacy applications, vendor databases, and anything that must be integrated without a code deploy. Its cost is that consumers receive row diffs and are therefore coupled to the source schema.
+- **CDC over the outbox table** gets both: the application still writes a deliberately designed event into its own transaction, and the connector reads that table's inserts from the log instead of polling. Debezium's outbox event router exists precisely for this, and it is where high-throughput systems tend to land. Some implementations even delete the outbox row in the inserting transaction, since the insert is already in the log.
 
 ```mermaid
 graph TD
@@ -453,11 +453,10 @@ graph TD
 
 Publishing integration events is one use of CDC. These are the others, and together they are why CDC is a pattern rather than a footnote.
 
-- **Cache invalidation.** The event that changed the row is the invalidation signal, which removes the classic problem of an application that updates the database and forgets one of the cache keys. Invalidating from the change stream means the cache is driven by what actually committed rather than by what the code remembered to do.
-  Note the ordering hazard: a cache filled by a read that raced the invalidation can end up holding stale data anyway, so keep the TTL as a backstop. See [caching](../02-scalability-and-reliability/05-caching.md#invalidation-strategies).
-- **Search-index synchronization.** Elasticsearch or OpenSearch cannot be written to in the same transaction as the database, so the choice is a dual write or CDC. Row-level events keyed by primary key map directly onto document upserts and deletes, and a botched index can be rebuilt by replaying the topic from the beginning.
-- **Warehouse and analytics feeds.** CDC replaced nightly full-table extracts in most modern data platforms: instead of scanning the OLTP database once a day, the warehouse consumes a continuous stream of changes. It removes the load spike, cuts freshness from hours to seconds, and preserves the intermediate states that a nightly snapshot silently collapses.
-- **Read models owned by other services.** A service that needs a neighbour's data can keep a local read-only copy fed by CDC instead of making a synchronous call on every request. That trades staleness for availability and latency; the copy is a cache with a lag, not a second source of truth, and it must never be written to locally.
+- **Cache invalidation.** The event that changed the row is the invalidation signal, so the cache is driven by what actually committed rather than by which keys the code remembered to invalidate. A cache filled by a read that raced the invalidation can still end up holding stale data, so keep the TTL as a backstop. See [caching](../02-scalability-and-reliability/03-caching.md#invalidation-strategies).
+- **Search-index synchronization.** Elasticsearch or OpenSearch cannot be written to in the same transaction as the database, so the choice is a dual write or CDC (see [search engines](../03-data-storage/09-search-engines.md)). Row-level events keyed by primary key map directly onto document upserts and deletes, and a botched index can be rebuilt by replaying the topic from the beginning.
+- **Warehouse and analytics feeds.** CDC replaced nightly full-table extracts in most modern [data platforms](./06-data-warehouses-and-olap.md): instead of scanning the OLTP database once a day, the warehouse consumes a continuous stream of changes. It removes the load spike, cuts freshness from hours to seconds, and preserves the intermediate states that a nightly snapshot silently collapses.
+- **Read models owned by other services.** A service that needs a neighbour's data can keep a local read-only copy fed by CDC instead of making a synchronous call on every request. That trades staleness for availability and latency. The copy is a cache with a lag, not a second source of truth, and it must never be written to locally.
 - **Near-zero-downtime migrations.** Moving between databases, engines, or schema versions is the use case where CDC is hardest to replace.
 
 The migration flow is worth its own diagram, because it is a common interview question and the phases are what make it safe:
@@ -484,7 +483,7 @@ The property that makes this work is that the new store stays continuously curre
 
 ### Treating the replication slot as someone else's problem
 
-The pipeline is owned by the data team; the database is owned by the platform team; the slot belongs to neither, until the primary's disk fills at 3am. A CDC connector holds a resource on a production OLTP database, and stopping the connector does not release it.
+The pipeline is owned by the data team. The database is owned by the platform team. The slot belongs to neither, until the primary's disk fills at 3am. A CDC connector holds a resource on a production OLTP database, and stopping the connector does not release it.
 
 ```json
 {
@@ -526,11 +525,12 @@ def handle_order_item(event):
 ### Shipping a schema change with no compatibility plan
 
 A column rename on the source is a breaking change to every consumer at the same instant, and it is discovered in production because the migration was reviewed as a database change rather than as an API change.
+
 Registering schemas with `BACKWARD` compatibility turns that into a rejected registration at deploy time, and the expand-migrate-contract sequence (add the new column, dual-populate, migrate consumers, drop the old column) turns one breaking release into three safe ones.
 
 ### Using CDC where a synchronous answer is required
 
-CDC is asynchronous and eventually consistent, always. A request path that writes a row and then reads a CDC-fed store expecting to see its own write is broken by design — the lag is small until it is not, and no amount of tuning turns it into a synchronous read.
+CDC is asynchronous and eventually consistent, always. A request path that writes a row and then reads a CDC-fed store expecting to see its own write is broken by design. The lag is small until it is not, and no amount of tuning turns it into a synchronous read.
 
 ```python
 # Anti-pattern: read-your-writes through a CDC-fed index
@@ -545,11 +545,11 @@ def create_order(payload):
     return db.get_order(order_id)
 ```
 
-The same applies to using CDC as a command channel. A change event says a row changed; it does not carry intent, cannot be rejected, and has no reply path. If a caller needs a decision, that is a request-response or a command message, not a change stream.
+The same applies to using CDC as a command channel. A change event says a row changed. It does not carry intent, cannot be rejected, and has no reply path. If a caller needs a decision, that is a request-response or a command message, not a change stream.
 
 ## Interview talking points
 
-- Lead with the mechanism: CDC reads the database's own replication log — PostgreSQL WAL via logical decoding, MySQL binlog, MongoDB oplog — so completeness and commit ordering come for free from a component the database already depends on for durability.
+- Lead with the mechanism: CDC reads the database's own replication log (PostgreSQL WAL via logical decoding, MySQL binlog, MongoDB oplog), so completeness and commit ordering come for free from a component the database already depends on for durability.
 - Frame it against dual write: the producer commits once and knows nothing about its consumers, which is what makes new downstream systems a subscription rather than a code change.
 - Be precise about the guarantee: at-least-once, because the connector publishes and then commits its offset. Sinks upsert by primary key, which makes idempotency natural rather than bolted on.
 - Explain snapshot-then-stream in one breath: create the slot, snapshot at that position, resume streaming from it, and let idempotent sinks absorb the overlap at the handoff.
