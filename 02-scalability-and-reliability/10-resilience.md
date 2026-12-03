@@ -4,26 +4,21 @@ concepts:
   - cascading-failure
   - timeouts
   - retries-with-backoff
-  - circuit-breakers
   - bulkheads
-  - graceful-degradation
   - load-shedding
-  - backpressure
-  - chaos-engineering
+  - graceful-degradation
 related:
-  - 02-scalability-and-reliability/02-availability.md
-  - 02-scalability-and-reliability/03-reliability.md
-  - 02-scalability-and-reliability/12-observability.md
-  - 02-scalability-and-reliability/07-load-balancing.md
-  - 05-messaging-and-processing/01-messaging-patterns.md
-  - 02-scalability-and-reliability/09-rate-limiting.md
+  - 02-scalability-and-reliability/08-availability.md
+  - 02-scalability-and-reliability/09-reliability.md
+  - 02-scalability-and-reliability/11-circuit-breaker.md
+  - 02-scalability-and-reliability/07-rate-limiting.md
 ---
 
 # Resilience
 
 Resilience is a system's ability to keep delivering acceptable service while parts of it are failing, and to recover quickly afterwards.
 
-It starts from the assumption that failures *will* happen and asks how to contain them, rather than trying to prevent every one. Availability and reliability are the outcomes you want; resilience is the collection of mechanisms that protects them under failure. See [Availability](./02-availability.md) for the reference comparison of the three terms.
+It starts from the assumption that failures *will* happen and asks how to contain them, rather than trying to prevent every one. Availability and reliability are the outcomes you want, and resilience is the collection of mechanisms that protects them under failure. See [Availability](./08-availability.md) for the reference comparison of the three terms.
 
 ## How a small failure becomes an outage
 
@@ -36,6 +31,21 @@ Most large outages start as a small, local problem that the system amplifies. Th
 5. Retries arrive in step with each other, so recovery attempts get knocked down again
 
 Retry amplification is easy to underestimate. Three layers of services, each retrying three times, can turn a single user request into up to 27 backend calls at exactly the moment the backend has least capacity.
+
+```plaintext
+1 user request
+  |
+  gateway        tries 3 times  ->   3 calls to service A
+    |
+    service A    tries 3 times  ->   3 x 3 = 9 calls to service B
+      |
+      service B  tries 3 times  ->   3 x 3 x 3 = 27 calls to the database
+
+the database is the component that is already failing,
+and it now receives 27 times the load for every request a user sends
+```
+
+The fix is to retry at one layer only (usually the one closest to the user, or the one that owns the idempotency key), and to stop retrying entirely once the failure is broad, which is what retry budgets and circuit breakers do.
 
 Every pattern below exists to break one link in that chain: stop waiting (timeouts), stop hammering (backoff, circuit breakers), stop spreading (bulkheads), or stop accepting (load shedding).
 
@@ -51,7 +61,7 @@ Every pattern below exists to break one link in that chain: stop waiting (timeou
 
 ### Timeouts
 
-- Set an explicit timeout on **every** remote call; the default in most clients is "wait forever"
+- Set an explicit timeout on **every** remote call. The default in most clients is "wait forever"
 - Base the value on the dependency's observed p99, not on a round number picked by feel
 - Budget timeouts down the call chain: if the user-facing request has a 2s budget, an inner call cannot be allowed 5s
 - Pair with cancellation, so abandoning a request actually frees the downstream work
@@ -66,26 +76,13 @@ A missing timeout is the single most common cause of a cascading failure, becaus
 - Retry at one layer, not at every layer, to avoid multiplying load
 - Consider a **retry budget**: allow retries only while they are a small fraction of total traffic, and stop when the dependency is broadly failing
 
-Retries are only safe on idempotent operations. That pairing is covered in [Reliability](./03-reliability.md).
+Retries are only safe on idempotent operations. That pairing is covered in [Reliability](./09-reliability.md).
 
 ### Circuit breakers
 
-A circuit breaker watches the error rate of calls to one dependency and, once it crosses a threshold, stops sending traffic there for a cooldown period. Callers fail fast (or fall back) instead of queueing up behind a dependency that cannot answer, which both protects the caller's resources and gives the dependency room to recover.
+A circuit breaker watches the failure rate of calls to one dependency and, once it crosses a threshold, stops calling it for a cooldown period. Callers fail fast or fall back instead of queueing behind a dependency that cannot answer, which protects the caller's threads and gives the dependency room to recover.
 
-```mermaid
-stateDiagram-v2
-    [*] --> Closed
-    Closed --> Open: Failure rate crosses threshold
-    Open --> HalfOpen: Cooldown expires
-    HalfOpen --> Closed: Trial requests succeed
-    HalfOpen --> Open: Trial request fails
-```
-
-- **Closed**: Normal operation, calls pass through, failures are counted
-- **Open**: Calls fail immediately without touching the dependency
-- **Half-open**: A limited number of trial requests probe whether the dependency has recovered
-
-Tuning notes: trip on error *rate* over a minimum request volume rather than a raw count, so a quiet service does not trip on two failures; and keep the half-open probe small, since sending full traffic at a recovering dependency simply re-opens the circuit.
+The state machine, failure classification, threshold tuning, and common mistakes are covered in [Circuit breaker](./11-circuit-breaker.md).
 
 ### Bulkheads
 
@@ -109,7 +106,7 @@ A fallback must be cheaper and more reliable than the call it replaces. A "fallb
 
 When demand exceeds capacity, something has to give. It is better to choose what.
 
-- **Rate limiting** bounds incoming traffic per client so no one caller can saturate the service. See [Rate limiting](./09-rate-limiting.md)
+- **Rate limiting** bounds incoming traffic per client so no one caller can saturate the service. See [Rate limiting](./07-rate-limiting.md)
 - **Load shedding** rejects low-priority work quickly once the service is saturated, protecting the latency of high-priority traffic. Shed based on a live signal such as queue depth or latency, and reject early and cheaply
 - **Backpressure** propagates "slow down" upstream instead of silently buffering. Bounded queues are the simplest form: when the queue is full, the producer blocks or is rejected
 
@@ -117,10 +114,10 @@ The failure mode this prevents is the unbounded queue, where work is accepted fa
 
 ## Failover and recovery
 
-- **Health checks** (liveness, readiness, startup) so unhealthy instances stop receiving traffic. See [Load balancing](./07-load-balancing.md)
+- **Health checks** (liveness, readiness, startup) so unhealthy instances stop receiving traffic. See [Load balancing](./05-load-balancing.md)
 - **Automated failover** for critical stateful components, with fencing so the old primary cannot keep writing
 - **Fast, tested rollback** as the default incident response for a bad deploy
-- **Redundancy topology** (active-active, active-passive, multi-AZ, multi-region) is covered in [Availability](./02-availability.md)
+- **Redundancy topology** (active-active, active-passive, multi-AZ, multi-region) is covered in [Availability](./08-availability.md)
 
 ## Validating resilience
 
@@ -133,9 +130,9 @@ Untested resilience is a guess. These mechanisms only run during failures, so th
 
 ## Measuring resilience
 
-- **MTTR**: How fast correct service is restored, defined in [Reliability](./03-reliability.md)
+- **MTTR**: How fast correct service is restored, defined in [Reliability](./09-reliability.md)
 - **Blast radius**: What fraction of users or tenants an incident affected
-- **Error budget burn rate**: How fast an incident consumed the budget, defined in [Availability](./02-availability.md)
+- **Error budget burn rate**: How fast an incident consumed the budget, defined in [Availability](./08-availability.md)
 - **Degraded-mode success rate**: How much of the critical journey still worked while a dependency was down
 - **Drill outcomes**: Failover success rate and the gap between drill results and target RTO
 

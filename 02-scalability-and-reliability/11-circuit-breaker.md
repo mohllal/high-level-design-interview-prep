@@ -5,16 +5,11 @@ concepts:
   - failure-rate-thresholds
   - half-open-trial-requests
   - fail-fast-and-fallbacks
-  - rolling-window-failure-accounting
   - breaker-granularity
-  - bulkhead-integration
-  - circuit-breaker-anti-patterns
 related:
   - 02-scalability-and-reliability/10-resilience.md
-  - 02-scalability-and-reliability/03-reliability.md
-  - 02-scalability-and-reliability/09-rate-limiting.md
-  - 02-scalability-and-reliability/12-observability.md
-  - 02-scalability-and-reliability/07-load-balancing.md
+  - 02-scalability-and-reliability/07-rate-limiting.md
+  - 02-scalability-and-reliability/09-reliability.md
   - 06-architecture-patterns/03-microservices-architecture.md
 ---
 
@@ -22,10 +17,11 @@ related:
 
 A circuit breaker sits between a caller and one dependency, watches how that dependency is answering, and stops sending it traffic once the failure signal crosses a threshold. Callers then fail fast (or fall back) instead of queueing up behind something that cannot answer.
 
-The name comes from the electrical device: when current exceeds what the wiring can carry, the breaker opens and the circuit stays dead until someone (or a timer) closes it again. Nothing downstream is repaired by the breaker itself; it just stops the damage from spreading while the repair happens.
+The name comes from the electrical device: when current exceeds what the wiring can carry, the breaker opens and the circuit stays dead until someone (or a timer) closes it again. Nothing downstream is repaired by the breaker itself. It just stops the damage from spreading while the repair happens.
 
 This document is the detailed treatment: the state machine, how failures are counted and classified, the advanced variants, and the ways teams get it wrong.
-The general question of *why* circuit breakers exist and how they sit alongside timeouts, retries, bulkheads, fallbacks, and load shedding is covered in [Resilience](./10-resilience.md) - read that first if you have not seen the pattern before. The state names and transition triggers used here are the same ones defined there.
+
+The general question of *why* circuit breakers exist and how they sit alongside timeouts, retries, bulkheads, fallbacks, and load shedding is covered in [Resilience](./10-resilience.md). Read that first if you have not seen the pattern before.
 
 ## Core concept
 
@@ -59,9 +55,9 @@ sequenceDiagram
     Note over A,B: Threads and connections held 30s per request<br/>Pools exhaust, unrelated requests start failing
 ```
 
-The full anatomy of that cascade - no timeout, then resource exhaustion, then a retry storm - is walked through in [Resilience](./10-resilience.md#how-a-small-failure-becomes-an-outage). Two points matter for what follows:
+The full anatomy of that cascade (no timeout, then resource exhaustion, then a retry storm) is walked through in [Resilience](./10-resilience.md#how-a-small-failure-becomes-an-outage). Two points matter for what follows:
 
-- **A circuit breaker is not a substitute for a timeout**: The breaker can only classify a call as failed once the call has ended. If the call never ends, the breaker never learns anything and the thread stays blocked. Timeouts come first; the breaker is what stops you from paying that timeout thousands of times in a row.
+- **A circuit breaker is not a substitute for a timeout**: The breaker can only classify a call as failed once the call has ended. If the call never ends, the breaker never learns anything and the thread stays blocked. Timeouts come first, and the breaker is what stops you from paying that timeout thousands of times in a row.
 - **The breaker protects the caller first, the dependency second**: Fail-fast keeps the caller's resources free. Removing load from a struggling dependency is a real but secondary benefit, and only materialises if enough callers trip.
 
 ## The state machine
@@ -84,7 +80,7 @@ stateDiagram-v2
 | Transition          | Trigger                                                             | Effect on the caller                                    |
 | ------------------- | ------------------------------------------------------------------- | ------------------------------------------------------- |
 | Closed to Open      | Failure rate crosses the threshold, once minimum call volume is met | Latency drops to near zero, errors become immediate     |
-| Open to Half-open   | Cooldown timer expires                                              | Nothing yet; the next few calls become trial requests   |
+| Open to Half-open   | Cooldown timer expires                                              | Nothing yet, the next few calls become trial requests   |
 | Half-open to Closed | The configured number of trial requests all succeed                 | Normal traffic resumes                                  |
 | Half-open to Open   | Any trial request fails                                             | Cooldown restarts, usually longer than the previous one |
 
@@ -122,15 +118,15 @@ Half-open is the state most implementations get wrong, and the one worth being p
 - **Admit few**: Sending full traffic at a recovering dependency simply knocks it back over and re-opens the circuit. A handful of concurrent trial requests is enough.
 - **Bound in-flight calls, not completed ones**: The limit has to be applied when a call is *admitted*, otherwise a burst of concurrent requests all pass the check before any of them finishes.
 - **Fail closed on the first bad trial**: One failure in half-open is enough evidence. A second cooldown is cheap, another cascade is not.
-- **Treat trial requests as real requests with real side effects**: They must be safe to repeat - see [trial requests and idempotency](#trial-requests-and-idempotency).
+- **Treat trial requests as real requests with real side effects**: They must be safe to repeat. See [trial requests and idempotency](#trial-requests-and-idempotency).
 
 ### What counts as a failure
 
 A breaker is only as good as its definition of failure. The common classification:
 
 - **Counts as a failure**: Connection refused, connection reset, timeout, `500`/`502`/`503`/`504`, and a bulkhead or pool rejection on the way out.
-- **Counts as a success**: `2xx`, `3xx`, and `4xx` other than `429`. A `400` or `404` means the dependency is alive and answered correctly - the caller sent something it did not like. Counting client errors as failures lets one caller with a bad request trip the circuit for everyone.
-- **Judgement call**: `429 Too Many Requests` means the dependency is deliberately rejecting you. Treat it as a failure only if you have nothing better; a `Retry-After`-aware backoff is the more precise response. See [rate limiting](./09-rate-limiting.md#how-clients-should-retry).
+- **Counts as a success**: `2xx`, `3xx`, and `4xx` other than `429`. A `400` or `404` means the dependency is alive and answered correctly. The caller sent something it did not like. Counting client errors as failures lets one caller with a bad request trip the circuit for everyone.
+- **Judgement call**: `429 Too Many Requests` means the dependency is deliberately rejecting you. Treat it as a failure only if you have nothing better. A `Retry-After`-aware backoff is the more precise response. See [rate limiting](./07-rate-limiting.md#how-clients-should-retry).
 - **Often overlooked**: Slow successes. A dependency answering correctly at 10x its normal latency is exhausting your resources just as effectively as one returning errors. Mature breaker libraries let you mark any call over a duration threshold as a failure, which catches degradation that never becomes an outright error.
 
 ### Choosing thresholds and windows
@@ -138,8 +134,8 @@ A breaker is only as good as its definition of failure. The common classificatio
 - **Trip on failure *rate*, not on a raw count**: A count-based threshold means something completely different at 5 requests per second than at 5,000. Rate is the load-independent signal.
 - **Require a minimum volume before the rate can trip anything**: Otherwise a quiet dependency trips on its first two failures, when the rate is 100% of a two-call sample.
 - **Size the window in the tens of seconds**: Short enough to react inside a user-visible incident, long enough that one unlucky second cannot dominate it.
-- **Set the cooldown from the dependency's realistic recovery time**: Sub-second cooldowns turn the breaker into an expensive retry loop; multi-minute cooldowns keep a recovered dependency offline long after it came back.
-- **Jitter the cooldown per instance**: Without jitter, every instance that tripped together goes half-open together, and the recovering dependency is hit by a synchronised probe storm - the same failure mode that makes un-jittered retries dangerous.
+- **Set the cooldown from the dependency's realistic recovery time**: Sub-second cooldowns turn the breaker into an expensive retry loop, and multi-minute cooldowns keep a recovered dependency offline long after it came back.
+- **Jitter the cooldown per instance**: Without jitter, every instance that tripped together goes half-open together, and the recovering dependency is hit by a synchronised probe storm. That is the same failure mode that makes un-jittered retries dangerous.
 
 Reasonable starting values for a service-to-service call: 50% failure rate, minimum 20 calls, over a 30 second rolling window, with a 30 second jittered cooldown and 3 trial requests. Tune from incident data, not from these numbers.
 
@@ -198,12 +194,12 @@ The rules that keep the rest of an implementation from becoming the problem it w
 - **The dependency call happens outside the lock**: The lock covers admission and outcome recording, never the call. Holding it across a 10 second network call serialises every caller behind the slowest one, reproducing the resource exhaustion the breaker exists to prevent.
 - **Time is measured on a monotonic clock, not wall clock**: An NTP correction that moves wall time backwards leaves a breaker stuck open, or expires its cooldown instantly.
 - **Accounting resets on every transition**: After a transition, the dependency is judged on what it does next, not on the history that caused the transition.
-- **A failure classifier, not a bare `except`**: Only the exception types that mean the dependency is unhealthy are recorded; everything else propagates untouched. See [what counts as a failure](#what-counts-as-a-failure).
+- **A failure classifier, not a bare `except`**: Only the exception types that mean the dependency is unhealthy are recorded. Everything else propagates untouched. See [what counts as a failure](#what-counts-as-a-failure).
 - **A listener that throws must not break the call path**: A metrics client that is itself down should not turn a state change into an exception for the caller.
 
 ### Using the breaker with a fallback
 
-A breaker without a fallback converts slow failures into fast failures. That is already an improvement - the caller keeps its resources - but the user still sees an error. The value shows up when the rejection has somewhere to go.
+A breaker without a fallback converts slow failures into fast failures. That is already an improvement, because the caller keeps its resources, but the user still sees an error. The value shows up when the rejection has somewhere to go.
 
 The shape of that integration on the caller's side, for a payment call whose fallback is to queue the write:
 
@@ -226,32 +222,34 @@ def charge(self, payment):
         return {"status": "pending", "payment_id": payment["idempotency_key"]}
 ```
 
-The outbound call itself carries an `Idempotency-Key` and a timeout of its own - both are prerequisites for the breaker rather than features of it, for the reasons in [trial requests and idempotency](#trial-requests-and-idempotency).
+The outbound call itself carries an `Idempotency-Key` and a timeout of its own. Both are prerequisites for the breaker rather than features of it, for the reasons in [trial requests and idempotency](#trial-requests-and-idempotency).
 
 Useful fallbacks, roughly in order of how often they apply:
 
 - **Serve stale**: Return the last cached value with an explicit staleness marker. Works for reads where slightly old data beats no data.
 - **Degrade the feature**: Empty recommendations, a generic ranking, a hidden panel. The page still renders.
-- **Queue the write**: Accept the request, persist the intent, confirm asynchronously - as above. The response has to be honest that the work is not done yet.
+- **Queue the write**: Accept the request, persist the intent, and confirm asynchronously, as above. The response has to be honest that the work is not done yet.
 - **Fail with a useful error**: Sometimes correct. A payment that cannot be taken should not silently look successful.
 
 The constraint on every fallback is that it must be cheaper and more independent than the call it replaces. A "cache fallback" that reads through to the same dead database is not a fallback.
 
 ### Trial requests and idempotency
 
-Trial requests are the sharpest edge in this pattern. A half-open probe is an ordinary production request that happens to be carrying an extra job, and it is issued precisely when the dependency's behaviour is least predictable - it may process the request and then fail to answer, so the caller records a failure for work that actually happened.
+Trial requests are the sharpest edge in this pattern. A half-open probe is an ordinary production request that happens to be carrying an extra job, and it is issued precisely when the dependency's behaviour is least predictable. It may process the request and then fail to answer, so the caller records a failure for work that actually happened.
 
-The rule from [Reliability](./03-reliability.md#idempotency) applies without modification: never retry, and never probe with, an operation you have not made idempotent. In practice that means the same idempotency key travels with the original call and any retry of it, so a duplicate charge is collapsed by the dependency rather than by luck.
+The rule from [Reliability](./09-reliability.md#idempotency) applies without modification: never retry, and never probe with, an operation you have not made idempotent. In practice that means the same idempotency key travels with the original call and any retry of it, so a duplicate charge is collapsed by the dependency rather than by luck.
+
 That is the whole reason the payment call above carries an `Idempotency-Key`: the breaker will eventually re-issue that class of request as a probe, at the worst possible moment.
 
-The related rule is about ordering: **retry outside the breaker, not inside it.** A client that retries internally, underneath `breaker.call`, hides its attempts from the breaker - three timeouts become one recorded failure, so a five-failure threshold silently becomes a five-user-request threshold and the breaker trips long after the damage is done.
-Put the breaker closest to the wire so every attempt is counted, do the retrying above it, and treat `CircuitBreakerError` as a non-retryable outcome - retrying a rejection just burns CPU to get the same answer.
+The related rule is about ordering: **retry outside the breaker, not inside it.** A client that retries internally, underneath `breaker.call`, hides its attempts from the breaker. Three timeouts become one recorded failure, so a five-failure threshold silently becomes a five-user-request threshold and the breaker trips long after the damage is done.
+
+Put the breaker closest to the wire so every attempt is counted, do the retrying above it, and treat `CircuitBreakerError` as a non-retryable outcome. Retrying a rejection just burns CPU to get the same answer.
 
 ## Advanced circuit breaker patterns
 
 ### Rate-based tripping over a rolling window
 
-Consecutive-failure counting is fragile in both directions. A dependency failing 40% of calls may never produce 5 consecutive failures and never trip, while a low-traffic dependency trips on a brief blip. Rate over a rolling window, gated by a minimum call volume, fixes both. Only the tripping rule changes between these variants - the states, the cooldown, and the half-open protocol are identical:
+Consecutive-failure counting is fragile in both directions. A dependency failing 40% of calls may never produce 5 consecutive failures and never trip, while a low-traffic dependency trips on a brief blip. Rate over a rolling window, gated by a minimum call volume, fixes both. Only the tripping rule changes between these variants. The states, the cooldown, and the half-open protocol are identical:
 
 | Tripping rule                      | Trips when                                                                   | What it costs                                                                                |
 | ---------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
@@ -260,21 +258,24 @@ Consecutive-failure counting is fragile in both directions. A dependency failing
 | Rate including slow calls          | Same, plus any success slower than a latency budget is recorded as a failure | One more threshold to tune, in exchange for catching degradation that never becomes an error |
 | Adaptive baseline                  | The current window deviates from the dependency's learned normal error rate  | Fewer knobs to tune, but harder to reason about mid-incident                                 |
 
-The window itself is just outcomes tagged with a timestamp, evicted once they age past the window length. That is fine at moderate call rates; high-throughput implementations use bucketed counters instead - fixed-size time buckets each holding a success and failure count, rotated as time advances - which bounds memory regardless of traffic.
-That is the same sliding-window-counter trade-off described under [Rate limiting](./09-rate-limiting.md#sliding-window-counter), applied to failure accounting rather than to admission.
+The window itself is just outcomes tagged with a timestamp, evicted once they age past the window length. That is fine at moderate call rates. High-throughput implementations use bucketed counters instead (fixed-size time buckets each holding a success and failure count, rotated as time advances), which bounds memory regardless of traffic.
+
+That is the same sliding-window-counter trade-off described under [Rate limiting](./07-rate-limiting.md#sliding-window-counter), applied to failure accounting rather than to admission.
 
 Two details in the accounting decide whether it behaves:
 
 - **The minimum-volume gate is checked before the ratio, not after**: Two failures out of two calls is not a 100% failure rate, it is no evidence at all.
 - **The latency check happens at recording time, not classification time**: A successful call over the latency budget is flipped to a failure as it enters the window, which is the only place a breaker can see [slow successes](#what-counts-as-a-failure) at all.
 
-Genuinely *adaptive* breakers derive the threshold from observed behaviour rather than from a constant - comparing the current window against a baseline error rate, so a dependency that normally returns 2% errors trips at a different absolute rate than one that normally returns none.
+Genuinely *adaptive* breakers derive the threshold from observed behaviour rather than from a constant. They compare the current window against a baseline error rate, so a dependency that normally returns 2% errors trips at a different absolute rate than one that normally returns none.
+
 This removes a tuning knob and adds a way to be surprised, so it is worth it mainly for large fleets where per-dependency tuning does not scale.
 
 ### Combining with a bulkhead
 
 A breaker limits calls to a dependency *after* it has started failing. A bulkhead limits how much of the caller's resources that dependency can consume *at any time*, including while it looks perfectly healthy. They protect against different halves of the same problem, which is why production clients usually have both.
-The pattern itself - isolated pools per dependency, critical traffic separated from non-critical - is covered in [Resilience](./10-resilience.md#bulkheads); what follows is only how the two compose.
+
+The pattern itself (isolated pools per dependency, critical traffic separated from non-critical) is covered in [Resilience](./10-resilience.md#bulkheads). What follows is only how the two compose.
 
 Composed, they form two admission gates in front of the same dependency, with the isolated pool behind them:
 
@@ -291,7 +292,7 @@ flowchart LR
 The ordering and the boundaries are the whole design:
 
 - **The bulkhead is checked first**: Rejecting on a saturated pool is cheaper than any breaker bookkeeping, and it is the gate that applies while the dependency still looks healthy.
-- **Waiting for a permit is bounded**: Queueing indefinitely for a slot recreates exactly the resource exhaustion the bulkhead exists to prevent. A quarter of a second is a typical bound; past that, reject.
+- **Waiting for a permit is bounded**: Queueing indefinitely for a slot recreates exactly the resource exhaustion the bulkhead exists to prevent. A quarter of a second is a typical bound. Past that, reject.
 - **The permit is released in a `finally`, on every path**: A permit leaked on the error path shrinks the pool permanently, and the bulkhead fails closed after enough leaks.
 - **The wrapper calls the breaker's public entry point, not its internals**: All state handling stays in one place rather than being half-reimplemented by the wrapper.
 - **A bulkhead rejection on the way *out* counts as a breaker failure**: A saturated pool for a dependency is evidence about that dependency. This is what turns a slow dependency into an open circuit before its timeouts have even fired. The same rejection on the way *in* to a service is load shedding and says nothing about anything downstream.
@@ -301,8 +302,8 @@ The ordering and the boundaries are the whole design:
 One breaker per *what*, exactly, is a design decision with real consequences:
 
 - **Per dependency (the usual default)**: One breaker per logical downstream service. Simple, and matches how services fail.
-- **Per endpoint or operation**: Separate breakers for `GET /products` and `POST /orders` on the same service. Worth it when one expensive endpoint degrades independently of the rest - a single slow report query should not fail-fast the whole catalogue.
-- **Per instance or host**: What a load balancer or service mesh does under the name *outlier detection* or *passive health checking*: eject the specific bad instance rather than the whole service. See [Load balancing](./07-load-balancing.md). This composes with, rather than replaces, an application-level breaker - one ejects a bad host, the other gives up on the whole dependency.
+- **Per endpoint or operation**: Separate breakers for `GET /products` and `POST /orders` on the same service. Worth it when one expensive endpoint degrades independently of the rest. A single slow report query should not fail-fast the whole catalogue.
+- **Per instance or host**: What a load balancer or service mesh does under the name *outlier detection* or *passive health checking*: eject the specific bad instance rather than the whole service. See [Load balancing](./05-load-balancing.md). This composes with, rather than replaces, an application-level breaker. One ejects a bad host, the other gives up on the whole dependency.
 - **Per tenant or partition**: Rare, but the right answer when one shard can be sick while the rest are healthy. Requires care: too many breakers means each one sees too little traffic to reach its minimum volume.
 
 The failure mode at both extremes is symmetric. Too coarse (one breaker for everything a service calls) and a single unhealthy endpoint takes out unrelated functionality. Too fine and every breaker is starved of the volume it needs to make a statistically meaningful decision, so none of them ever trips.
@@ -310,10 +311,11 @@ The failure mode at both extremes is symmetric. Too coarse (one breaker for ever
 ### Where the breaker runs
 
 - **In-process library**: The breaker lives in the caller's client (resilience4j, Polly, Hystrix historically). It sees exactly what the caller sees, and it can trigger caller-specific fallbacks. State is per instance.
-- **Sidecar or service mesh**: Envoy and similar proxies implement outlier detection and connection-pool limits out of the process. This works uniformly across languages and needs no application change, but the proxy can only return an error - it cannot serve a cached value or queue the write, because it does not know what the request means.
+- **Sidecar or service mesh**: Envoy and similar proxies implement outlier detection and connection-pool limits out of the process. This works uniformly across languages and needs no application change, but the proxy can only return an error. It cannot serve a cached value or queue the write, because it does not know what the request means.
 - **Gateway**: Coarse protection at the edge for an entire downstream service. Good blast-radius control, poor precision.
 
 A related question is whether breaker state should be **shared across instances**. Local state is the standard answer: it needs no coordination, and each instance observes its own real experience of the dependency. The cost is that every instance has to independently learn that a dependency is down, so a fleet of 200 instances collectively sends a lot of doomed calls before all of them trip.
+
 Sharing state through Redis or a gossip protocol makes tripping fleet-wide and near-instant, but it adds a dependency to the failure path (what happens when Redis is the thing that is down?) and turns one instance's local network problem into a fleet-wide outage. In practice, local state plus fast per-instance thresholds beats coordination for most systems.
 
 ### Observability and operations
@@ -321,8 +323,8 @@ Sharing state through Redis or a gossip protocol makes tripping fleet-wide and n
 A circuit breaker changes behaviour silently, which makes it a common source of "the dashboard looks fine but users are getting errors". The minimum instrumentation:
 
 - **State transitions as events**: Record the previous state, the new state, and the failure rate that caused it. These belong in logs and, for the transition to open, usually in an alert.
-- **Time spent open, per breaker**: A breaker that is open 2% of the time is doing its job; one open 60% of the time means the dependency needs fixing, not the threshold.
-- **Rejected call count**: Kept separate from failed calls. Rejections are the breaker working; conflating them with dependency errors makes an incident look worse than it is and hides the moment the breaker actually engaged.
+- **Time spent open, per breaker**: A breaker that is open 2% of the time is doing its job. One open 60% of the time means the dependency needs fixing, not the threshold.
+- **Rejected call count**: Kept separate from failed calls. Rejections are the breaker working, and conflating them with dependency errors makes an incident look worse than it is and hides the moment the breaker actually engaged.
 - **Fallback execution rate**: How many users actually saw the degraded path.
 - **Flap rate**: Repeated open to half-open to open cycling means the cooldown is too short or the dependency is only partially recovered.
 
@@ -340,14 +342,15 @@ Both patterns protect a resource from overload, from opposite ends of the call.
 | Reacts       | After degradation starts          | Before degradation starts              |
 | Rejects      | Everything, briefly               | The excess, continuously               |
 
-They are complementary, and a healthy system runs both: limits at the edge so no caller can saturate the service ([Rate limiting](./09-rate-limiting.md)), and breakers on outbound calls so a saturated dependency cannot drag its callers down.
-The interaction to be deliberate about is that a rate limiter's `429` is a *correct* response from a healthy service - see [what counts as a failure](#what-counts-as-a-failure) - so feeding `429`s into breaker failure accounting makes a working limiter look like an outage.
+They are complementary, and a healthy system runs both: limits at the edge so no caller can saturate the service ([Rate limiting](./07-rate-limiting.md)), and breakers on outbound calls so a saturated dependency cannot drag its callers down.
+
+The interaction to be deliberate about is that a rate limiter's `429` is a *correct* response from a healthy service (see [what counts as a failure](#what-counts-as-a-failure)), so feeding `429`s into breaker failure accounting makes a working limiter look like an outage.
 
 ## When to use a circuit breaker
 
 Good fits:
 
-- **Remote calls that can be slow**: External APIs, payment processors, third-party services - anything across a network you do not control.
+- **Remote calls that can be slow**: External APIs, payment processors, third-party services, and anything else across a network you do not control.
 - **Service-to-service calls in a microservice system**: The canonical case, where the call graph makes a single failure cascade. See [Microservices architecture](../06-architecture-patterns/03-microservices-architecture.md).
 - **Any call with a meaningful fallback**: The pattern pays for itself fastest where "fail fast" can become "serve something useful fast".
 - **Shared, exhaustible resources**: Connection pools and thread pools whose exhaustion would affect unrelated work.
@@ -448,11 +451,11 @@ if response.status_code >= 400:
 ## Interview talking points
 
 - Name the three states and their exact transition triggers: closed to open on a failure rate over a minimum volume (not a raw count), open to half-open after a cooldown, half-open to closed or back to open on the trial outcome.
-- A breaker classifies outcomes; it does not create them. Without a timeout underneath it, a hung call never resolves, so the breaker never trips — that is the "no timeout" anti-pattern, and it is the first thing to check when a breaker "isn't working".
-- Distinguish it from rate limiting: a circuit breaker protects a caller from a failing dependency; a rate limiter protects a callee from too many callers. They solve opposite-facing problems and often sit side by side.
-- Half-open trial requests are still real requests to a fragile dependency — they need the same idempotency discipline as any other retry.
-- Granularity is a design decision, not a default: one breaker per shared client library call is too coarse (an unrelated failure trips everything behind it); one per request is too fine (no signal ever accumulates). Key it to the dependency that actually fails independently.
-- A tripped breaker with no state-change alert is a silent outage — the system is serving a degraded path and nobody knows until someone asks why a feature stopped working.
+- A breaker classifies outcomes. It does not create them. Without a timeout underneath it, a hung call never resolves, so the breaker never trips. That is the "no timeout" anti-pattern, and it is the first thing to check when a breaker "isn't working".
+- Distinguish it from rate limiting. A circuit breaker protects a caller from a failing dependency, and a rate limiter protects a callee from too many callers. They solve opposite-facing problems and often sit side by side.
+- Half-open trial requests are still real requests to a fragile dependency. They need the same idempotency discipline as any other retry.
+- Granularity is a design decision, not a default. One breaker per shared client library call is too coarse (an unrelated failure trips everything behind it), and one per request is too fine (no signal ever accumulates). Key it to the dependency that actually fails independently.
+- A tripped breaker with no state-change alert is a silent outage. The system is serving a degraded path and nobody knows until someone asks why a feature stopped working.
 
 ## Reference materials
 

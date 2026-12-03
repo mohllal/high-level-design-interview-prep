@@ -2,18 +2,15 @@
 title: "Availability"
 concepts:
   - sli-slo-sla
-  - availability-nines
   - availability-composition
   - redundancy-and-failover
-  - multi-az-multi-region
-  - rto-rpo
+  - disaster-recovery-strategies
+  - progressive-delivery
   - error-budgets
 related:
-  - 02-scalability-and-reliability/03-reliability.md
+  - 02-scalability-and-reliability/09-reliability.md
   - 02-scalability-and-reliability/10-resilience.md
   - 02-scalability-and-reliability/12-observability.md
-  - 02-scalability-and-reliability/07-load-balancing.md
-  - 04-distributed-systems/05-cap-and-pacelc-theorems.md
   - 04-distributed-systems/04-multi-region-replication.md
 ---
 
@@ -30,7 +27,7 @@ These three words are often used interchangeably, but they answer different ques
 | Property                           | Question it answers                                             | Typical measure                                              |
 | ---------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------ |
 | Availability (this document)       | Can users reach the system and get a response right now?        | Uptime percentage, or successful-request ratio over a window |
-| [Reliability](./03-reliability.md) | Are the responses correct, and do they stay correct over time?  | Failure rate, MTTF, MTBF                                     |
+| [Reliability](./09-reliability.md) | Are the responses correct, and do they stay correct over time?  | Failure rate, MTTF, MTBF                                     |
 | [Resilience](./10-resilience.md)   | How well does the system absorb failures and recover from them? | MTTR, blast radius, error budget burn rate                   |
 
 The three are related but not substitutes:
@@ -89,7 +86,7 @@ The word that matters is *independent*. Two replicas in the same rack, on the sa
 
 ### Redundancy and failover
 
-- Run multiple instances behind a [load balancer](./07-load-balancing.md)
+- Run multiple instances behind a [load balancer](./05-load-balancing.md)
 - Use active-active (all instances serve traffic) or active-passive (a standby takes over on failure)
 - Remove unhealthy nodes quickly with health checks, so traffic stops reaching them before users notice
 
@@ -112,11 +109,32 @@ Degradation is a resilience mechanism used in service of availability. The fallb
 
 ### Release and capacity safety
 
-Most outages are self-inflicted, so the deploy and scaling path deserves as much attention as the failure path:
+Most outages are self-inflicted. A bad deploy or a config push breaks more systems than hardware does, so the release path deserves as much attention as the failure path.
 
-- Autoscaling to absorb load growth before saturation turns into an outage
-- Progressive delivery (canary, blue/green) so a bad build reaches a small blast radius first
-- Fast, tested rollback, which usually restores availability sooner than diagnosing the bug
+- **Canary release**: Send a small share of traffic to the new version, compare its error rate and latency against the old version, and widen the share in steps only while the metrics stay healthy
+- **Blue-green deployment**: Run the new version (green) next to the old one (blue) at full size, then switch traffic over in one step. Rollback is switching back, which takes seconds, at the cost of running double capacity during the release
+- **Feature flags**: Ship code dark and turn behavior on separately from the deploy. A flag can be turned off in seconds without a redeploy, and it can target a percentage of users, a region, or internal accounts first
+- **Fast, tested rollback**: Rolling back usually restores availability sooner than diagnosing the bug, so make it one command and practice it
+- **Autoscaling**: Absorb load growth before saturation turns into an outage. See [scalability](./02-scalability.md)
+
+A canary rollout with automatic rollback looks like this:
+
+```plaintext
+traffic to new version
+
+100% |                                          +---------- done
+ 50% |                          +---------------+
+ 10% |          +---------------+
+  1% |  +-------+
+     +--+-------+---------------+---------------+------------> time
+        step 1   step 2          step 3          step 4
+
+at every step: compare error rate and p99 of new vs old
+  healthy   -> wait the bake time, then move to the next step
+  unhealthy -> automatic rollback to 0%, alert the owner
+```
+
+The bake time between steps matters as much as the percentages. Some failures (a memory leak, a slow cache warm-up, a daily batch job) only show up after minutes or hours, so a canary that moves too quickly catches only the crashes.
 
 For the runtime protections that keep a failing dependency from taking the whole service down (timeouts, retries with backoff, circuit breakers, bulkheads, load shedding), see [Resilience](./10-resilience.md).
 
@@ -126,6 +144,24 @@ For the runtime protections that keep a failing dependency from taking the whole
 - **RPO (Recovery Point Objective)**: Maximum acceptable data loss window
 
 RTO drives your failover design (a warm standby recovers in minutes, restoring from backup takes hours). RPO drives your replication and backup design (synchronous replication approaches an RPO of zero, hourly snapshots imply losing up to an hour of writes). An availability target that is stricter than your RTO is not achievable, so the two numbers should be chosen together.
+
+### Disaster recovery strategies
+
+The standard strategies form a ladder. Each step up buys a smaller RTO and RPO by keeping more of the second site running all the time, and pays for it in cost and operational effort.
+
+| Strategy                 | What runs in the recovery site                                | Typical RTO     | Typical RPO          | Relative cost |
+| ------------------------ | ------------------------------------------------------------- | --------------- | -------------------- | ------------- |
+| Backup and restore       | Nothing. Backups are copied off-site and restored when needed | Hours to a day  | Hours (last backup)  | Lowest        |
+| Pilot light              | Data is replicated continuously, compute is off or minimal    | Tens of minutes | Minutes              | Low           |
+| Warm standby             | A scaled-down but working copy of the full stack              | Minutes         | Seconds to minutes   | Medium        |
+| Multi-site active-active | Full capacity in every site, all serving traffic              | Near zero       | Near zero to seconds | Highest       |
+
+How to pick:
+
+- Start from the business cost of an hour of downtime and an hour of lost data, then choose the cheapest rung that meets both
+- Different parts of one system can sit on different rungs. The payment ledger may need warm standby while the analytics pipeline is fine with backup and restore
+- The top rung changes the design, not just the infrastructure. Active-active means writes in more than one site, which forces the consistency trade-offs covered in [multi-region replication](../04-distributed-systems/04-multi-region-replication.md)
+- A strategy that has never been exercised is a hope, not a plan. Measure the real RTO in a drill, since restores and failovers are usually slower than the estimate
 
 ## Error budgets
 
@@ -139,8 +175,7 @@ Error budgets turn "how reliable should we be?" into a spending decision:
 - **While budget remains**: the team ships features freely.
 - **When the budget is exhausted**: the team stops feature work and spends the time on stability instead.
 
-The *burn rate* (how fast the budget is being consumed) is also a good alerting signal, since it catches slow degradation that a simple threshold alert misses.
-See [Observability](./12-observability.md) for how these signals are collected and alerted on.
+The *burn rate* (how fast the budget is being consumed) is also a good alerting signal, since it catches slow degradation that a simple threshold alert misses. See [Observability](./12-observability.md) for how these signals are collected and alerted on.
 
 ## Interview talking points
 
@@ -149,6 +184,8 @@ See [Observability](./12-observability.md) for how these signals are collected a
 - Walk through failure domains explicitly: host, zone, region, deploy, dependency.
 - Show that you understand serial dependencies multiply, and that redundancy only helps when failures are independent.
 - Tie every availability decision back to cost and operational complexity.
+- Name the disaster recovery rung (backup and restore, pilot light, warm standby, active-active) and the RTO and RPO it buys.
+- Treat releases as the most common cause of outages: canary with automatic rollback, feature flags, and a practiced rollback.
 
 ## Reference materials
 

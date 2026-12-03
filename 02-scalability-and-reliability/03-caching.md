@@ -2,18 +2,16 @@
 title: "Caching"
 concepts:
   - cache-aside
-  - read-through
   - write-strategies
   - cache-invalidation
-  - cache-eviction-policies
-  - cache-failure-modes
-  - cache-stampede
-  - cache-penetration
+  - eviction-policies
+  - cache-sizing
+  - distributed-cache-topology
+  - cache-stampede-and-penetration
 related:
+  - 02-scalability-and-reliability/06-cdn.md
   - 04-distributed-systems/01-hashing.md
   - 03-data-storage/07-bloom-filters.md
-  - 02-scalability-and-reliability/08-cdn.md
-  - 02-scalability-and-reliability/09-rate-limiting.md
   - 02-scalability-and-reliability/10-resilience.md
 ---
 
@@ -39,7 +37,7 @@ The cost is correctness. A cache is a second copy of the truth, so most cache de
 - Highly volatile data with low reuse, where entries are invalidated before they are ever read again
 - Workloads where a stale read creates business or safety risk
 
-Before adding a cache, sanity-check the expected hit rate. A cache that hits 20% of the time buys a small latency win in exchange for an extra network hop, a new failure domain, and a permanent invalidation problem. Caches pay off when the access distribution is skewed — a small set of keys serving most of the traffic.
+Before adding a cache, sanity-check the expected hit rate. A cache that hits 20% of the time buys a small latency win in exchange for an extra network hop, a new failure domain, and a permanent invalidation problem. Caches pay off when the access distribution is skewed, with a small set of keys serving most of the traffic.
 
 ## Cache levels
 
@@ -48,7 +46,7 @@ A request may pass through several caches before reaching the origin. They trade
 | Layer                | Where it lives              | Typical contents                       | Invalidation control                                  |
 | -------------------- | --------------------------- | -------------------------------------- | ----------------------------------------------------- |
 | Client cache         | Browser, mobile app, device | Static assets, API responses           | Weakest: only response headers, no way to force purge |
-| CDN / edge cache     | Points of presence          | Static assets, cacheable GET responses | Purge API plus TTL ([CDN](./08-cdn.md))               |
+| CDN / edge cache     | Points of presence          | Static assets, cacheable GET responses | Purge API plus TTL ([CDN](./06-cdn.md))               |
 | Application cache    | Shared Redis/Memcached tier | Hot keys, query results, sessions      | Full: the application owns keys and writes            |
 | Local process cache  | Application process memory  | Very hot small values, feature flags   | Full, but per-process and hard to purge fleet-wide    |
 | Database buffer pool | Database engine memory      | Recently read data and index pages     | None: managed entirely by the engine                  |
@@ -139,9 +137,29 @@ Write straight to the database and do not populate the cache. The key is loaded 
 
 Write to the database and delete the cache key rather than updating it. The next read repopulates it through the normal cache-aside path.
 
-This is the pairing most production systems actually use: cache-aside for reads, delete-on-write for writes. Deleting is safer than updating because two concurrent writers cannot leave a stale value behind — the worst case is an extra miss, not a wrong answer.
+This is the pairing most production systems actually use: cache-aside for reads, delete-on-write for writes. Deleting is safer than updating because two concurrent writers cannot leave a stale value behind. The worst case is an extra miss, not a wrong answer.
 
-The remaining race is a read that misses, is overtaken by a write, and then writes its now-stale value into the cache. A short TTL bounds how long that value survives; where it matters, version the cache key or write through a single-flight path.
+The remaining race is a read that misses, is overtaken by a write, and then writes its now-stale value into the cache:
+
+```mermaid
+sequenceDiagram
+    participant R as Reader
+    participant W as Writer
+    participant C as Cache
+    participant DB as Database
+
+    R->>C: GET user:42
+    C-->>R: miss
+    R->>DB: read user:42
+    DB-->>R: v1
+    Note over R: reader stalls (GC pause, slow network)
+    W->>DB: update user:42 to v2
+    W->>C: DELETE user:42
+    R->>C: SET user:42 = v1
+    Note over C: cache now holds stale v1 until the TTL expires
+```
+
+The delete happened before the stale write, so nothing removes it. A short TTL bounds how long that value survives. Where it matters, version the cache key, or have the reader set the value only if the key is still absent and unchanged since its miss.
 
 ## Invalidation strategies
 
@@ -150,7 +168,7 @@ The remaining race is a read that misses, is overtaken by a write, and then writ
 - **Versioned keys**: Include a version or content hash in the key, so a new version is a new key and the old one simply ages out. Common for deployable assets and for schema changes.
 - **Manual purge**: An operational escape hatch for bad deploys and poisoned entries. Worth building before you need it.
 
-Practical approach: use TTL as the baseline safety net for everything, and add explicit invalidation for the entities where staleness actually hurts. Choosing a TTL means naming the staleness budget for that data — a product catalog can tolerate minutes, a permission check cannot.
+Practical approach: use TTL as the baseline safety net for everything, and add explicit invalidation for the entities where staleness actually hurts. Choosing a TTL means naming the staleness budget for that data. A product catalog can tolerate minutes, but a permission check cannot.
 
 ## Eviction policies
 
@@ -162,6 +180,31 @@ A cache is a fixed amount of memory, so when it fills, something has to go. This
 - **TTL / random**: Evict expired entries first, then pick victims at random. Cheap to compute and used as a low-overhead approximation of LRU.
 
 A rising eviction rate at a steady hit rate means the working set no longer fits: add memory or shard the tier.
+
+## Sizing a cache
+
+You do not cache the whole dataset, only the **working set**: the keys that are read often enough to be worth memory. Access is usually skewed, so a small fraction of keys serves most reads.
+
+A worked example for a product catalog:
+
+```plaintext
+catalog              100M items x 1 KB             = 100 GB in the database
+access skew          ~20% of items take ~80% of reads
+working set          20% x 100 GB                  = ~20 GB
+headroom             +30% for growth, fragmentation, and per-key overhead   = ~26 GB
+replication          one replica per shard for failover                     = ~52 GB of memory
+nodes                52 GB / 16 GB usable per node                          = 4 nodes, plan for 5
+```
+
+Then check what the hit rate buys the database. At 50,000 reads per second:
+
+```plaintext
+hit rate 80%   ->  10,000 reads/s reach the database
+hit rate 90%   ->   5,000 reads/s
+hit rate 95%   ->   2,500 reads/s
+```
+
+Every extra point of hit rate removes a large share of the remaining origin load, but buying it gets expensive. Because of the skew, doubling memory past the working set adds only a few points. Measure the hit rate as you grow the cache, and stop where the curve flattens.
 
 ## Distributed cache topology
 
@@ -189,7 +232,7 @@ Mitigations:
 
 Negative caching example:
 
-- A request arrives for user `999999`; the database returns "not found".
+- A request arrives for user `999999`, and the database returns "not found".
 - The cache stores a "not found" marker for that key for 30 seconds.
 - Subsequent requests are served from the cache instead of querying the database again.
 
@@ -199,7 +242,7 @@ A **cache stampede** happens when a hot key expires and many concurrent requests
 
 Mitigations:
 
-- **Request coalescing (single-flight)**: Only the first request rebuilds the value; the rest wait for its result.
+- **Request coalescing (single-flight)**: Only the first request rebuilds the value. The rest wait for its result.
 - **Distributed lock**: Ensure only one process across the fleet rebuilds a given entry.
 - **Stale-while-revalidate**: Serve the expired value while a background task refreshes it, so no request ever waits on the rebuild.
 - **Pre-warming**: Refresh hot keys on a schedule shortly before they expire, so they never expire under live traffic.
@@ -289,7 +332,7 @@ Mitigations:
 
 - **TTL jitter**: Add a small random offset to each expiration so keys spread out instead of expiring in lockstep.
 - **Pre-warming**: Populate a cold or restarted node before putting it back in rotation.
-- **Origin protection**: Rate limits, concurrency caps, and circuit breakers in front of the database so a miss storm degrades service instead of taking the database down ([Rate Limiting](./09-rate-limiting.md), [Resilience](./10-resilience.md)).
+- **Origin protection**: Rate limits, concurrency caps, and circuit breakers in front of the database so a miss storm degrades service instead of taking the database down ([Rate Limiting](./07-rate-limiting.md), [Resilience](./10-resilience.md)).
 
 Per-key stampede protection also helps here, since an avalanche is many stampedes at once.
 
@@ -321,7 +364,7 @@ Mitigations:
 
 ## Interview talking points
 
-- Start from the read/write ratio and the consistency requirement; they decide whether a cache belongs there at all.
+- Start from the read/write ratio and the consistency requirement. They decide whether a cache belongs there at all.
 - Name the read and write pattern explicitly. Cache-aside plus delete-on-write is the safe default.
 - Say where the cache sits and how entries are invalidated, including what happens when an invalidation is missed.
 - Bring up stampede and hot-key risk for high-traffic keys, and consistent hashing as soon as the cache tier is sharded.

@@ -4,23 +4,18 @@ concepts:
   - forward-proxy
   - reverse-proxy
   - sidecar-proxy
-  - tls-termination
-  - request-routing
   - proxy-vs-load-balancer
 related:
-  - 02-scalability-and-reliability/04-scalability.md
-  - 02-scalability-and-reliability/05-caching.md
-  - 02-scalability-and-reliability/07-load-balancing.md
-  - 02-scalability-and-reliability/10-resilience.md
-  - 02-scalability-and-reliability/09-rate-limiting.md
-  - 02-scalability-and-reliability/08-cdn.md
+  - 02-scalability-and-reliability/05-load-balancing.md
+  - 02-scalability-and-reliability/06-cdn.md
+  - 06-architecture-patterns/05-service-infrastructure-patterns.md
 ---
 
 # Proxies
 
 A proxy is an intermediary that sits between clients and servers to control, optimize, or protect traffic.
 
-What distinguishes proxy types is not what they do but *whose behalf they act on*: a forward proxy represents the client, a reverse proxy represents the server, and a sidecar represents one specific service instance.
+What distinguishes proxy types is not what they do but *whose behalf they act on*. A forward proxy represents the client, a reverse proxy represents the server, and a sidecar represents one specific service instance.
 
 ## Forward proxy (client-side)
 
@@ -37,7 +32,7 @@ Typical uses:
 
 - Corporate egress control and filtering
 - Hiding internal client identity from external servers
-- Centralized outbound policy enforcement, including outbound [rate limits](./09-rate-limiting.md) on third-party APIs
+- Centralized outbound policy enforcement, including outbound [rate limits](./07-rate-limiting.md) on third-party APIs
 
 ## Reverse proxy (server-side)
 
@@ -58,7 +53,7 @@ Typical uses:
 - Caching and compression close to the client
 - WAF, rate limiting, and request filtering
 
-This is the type that matters most in high level design: it is the single front door where cross-cutting concerns live, so individual services do not each reimplement them.
+This is the type that matters most in high level design. It is the single front door where cross-cutting concerns live, so individual services do not each reimplement them.
 
 ## Sidecar proxy (per-instance)
 
@@ -74,10 +69,10 @@ graph LR
 Typical uses:
 
 - Mutual TLS between services without changing application code
-- Per-call retries, timeouts, and [circuit breaking](./10-resilience.md) applied uniformly across languages
+- Per-call retries, timeouts, and [circuit breaking](./11-circuit-breaker.md) applied uniformly across languages
 - Consistent traces and metrics for east-west traffic
 
-The trade-off is an extra network hop and process per instance, plus a control plane to operate. Worth it when you have many services in many languages; overkill for a handful.
+The trade-off is an extra network hop and process per instance, plus a control plane to operate. It is worth it when you have many services in many languages, and overkill for a handful. See [service infrastructure patterns](../06-architecture-patterns/05-service-infrastructure-patterns.md) for how a mesh is assembled from sidecars.
 
 ## Common capabilities
 
@@ -94,14 +89,16 @@ These terms describe overlapping points on one spectrum, and interviews often us
 
 | Term                                    | Primary intent                                            | Typical scope       |
 | --------------------------------------- | --------------------------------------------------------- | ------------------- |
-| Reverse proxy                           | Application-aware gateway: TLS, routing, caching          | One entry point     |
-| [Load balancer](./07-load-balancing.md) | Spread traffic across replicas for availability and scale | One service pool    |
+| Reverse proxy                           | Application-aware front door: TLS, routing, caching       | One entry point     |
+| [Load balancer](./05-load-balancing.md) | Spread traffic across replicas for availability and scale | One service pool    |
 | API gateway                             | API concerns: auth, quotas, versioning, aggregation       | A whole API surface |
-| [CDN](./08-cdn.md) edge                 | Same job, replicated to many points of presence           | Global              |
+| [CDN](./06-cdn.md) edge                 | Same job, replicated to many points of presence           | Global              |
 
-In practice one component plays several of these roles: an application load balancer *is* a reverse proxy that happens to emphasize distribution, and a CDN PoP is a reverse proxy replicated worldwide. Nginx, HAProxy, Envoy, and cloud gateways can all be configured as any of them. Pick the word that names the responsibility you are talking about, and be explicit when a single box is doing more than one.
+In practice one component plays several of these roles. An application load balancer *is* a reverse proxy that happens to emphasize distribution, and a CDN PoP is a reverse proxy replicated worldwide. Nginx, HAProxy, Envoy, and cloud gateways can all be configured as any of them. Pick the word that names the responsibility you are talking about, and be explicit when a single box is doing more than one.
 
-For how traffic is actually distributed once it reaches the pool — algorithms, health checks, and redundancy topologies — see [load balancing](./07-load-balancing.md). For the geographically distributed case — cache keys, pull vs push, origin shields, and invalidation — see [CDN](./08-cdn.md).
+An API gateway is the reverse proxy specialized for APIs: one entry point that owns authentication, quotas, routing to services, and sometimes response aggregation. Its design, and when a gateway per client type is better, are covered in [service infrastructure patterns](../06-architecture-patterns/05-service-infrastructure-patterns.md) and [backend for frontend](../06-architecture-patterns/04-backend-for-frontend.md).
+
+For how traffic is actually distributed once it reaches the pool (algorithms, health checks, and redundancy topologies), see [load balancing](./05-load-balancing.md). For the geographically distributed case (cache keys, pull vs push, origin shields, and invalidation), see [CDN](./06-cdn.md).
 
 ## Practical example flow
 
@@ -117,15 +114,15 @@ For how traffic is actually distributed once it reaches the pool — algorithms,
 - Terminate TLS at the edge for operational simplicity, and decide explicitly whether the hop to the backend is re-encrypted
 - Keep backend services private, reachable only through the proxy
 - Use health checks and circuit-aware routing so a failing backend is removed rather than retried into the ground
-- Define cache rules explicitly — state what can and cannot be cached rather than relying on defaults
+- Define cache rules explicitly. State what can and cannot be cached rather than relying on defaults
 - Propagate a request ID from the proxy so a single request is traceable across every service it touches
-- Run the proxy tier redundantly: a single front door is also a single point of failure
+- Run the proxy tier redundantly, because a single front door is also a single point of failure
 
 ## Interview talking points
 
-- Say which direction the proxy faces — forward (client's agent), reverse (server's agent), or sidecar (one instance's agent).
+- Say which direction the proxy faces: forward (the client's agent), reverse (the server's agent), or sidecar (one instance's agent).
 - Explain why a reverse proxy improves security and operability: one place for TLS, auth, rate limits, and logging.
-- Tie each proxy feature to a concrete goal — latency, availability, or protection — rather than listing features.
+- Tie each proxy feature to a concrete goal (latency, availability, or protection) rather than listing features.
 - Distinguish proxy responsibilities from pure load balancing when the interviewer uses the terms interchangeably.
 
 ## Reference materials

@@ -2,20 +2,16 @@
 title: "Latency and throughput"
 concepts:
   - latency-components
-  - round-trip-time
-  - percentiles
-  - tail-latency
-  - goodput
+  - percentiles-and-tail-latency
+  - throughput-and-goodput
   - bandwidth-delay-product
   - littles-law
-  - bottleneck-analysis
+  - utilization-and-queueing
 related:
-  - 01-communication/02-network-protocols.md
-  - 01-communication/03-http-versions.md
-  - 02-scalability-and-reliability/05-caching.md
+  - 02-scalability-and-reliability/02-scalability.md
+  - 01-communication/02-networking-fundamentals.md
   - 02-scalability-and-reliability/12-observability.md
   - 00-interview-playbook/02-back-of-the-envelope-calculations.md
-  - 02-scalability-and-reliability/04-scalability.md
 ---
 
 # Latency and throughput
@@ -36,9 +32,9 @@ Latency is the time between issuing a request and receiving the response. It is 
 - **Processing delay**: Time the application, database, and intermediaries spend actually doing work
 - **Queuing delay**: Time spent waiting behind other requests. The only component that grows without bound as load rises
 
-**Round-trip time (RTT)** is the latency of one request-and-reply exchange across the network.
-It is the unit of account for protocol design: connection setup, TLS negotiation, and every dependent request are measured in round trips, not milliseconds, because the millisecond cost changes with distance while the round-trip count does not.
-A page that needs four sequential round trips is four times as sensitive to distance as one that needs one — see the round-trip budget in [network protocols](../01-communication/02-network-protocols.md).
+**Round-trip time (RTT)** is the latency of one request-and-reply exchange across the network. It is the unit of account for protocol design: connection setup, TLS negotiation, and every dependent request are measured in round trips, not milliseconds, because the millisecond cost changes with distance while the round-trip count does not.
+
+A page that needs four sequential round trips is four times as sensitive to distance as one that needs one. See the round-trip budget in [networking fundamentals](../01-communication/02-networking-fundamentals.md).
 
 ### Latency numbers worth memorizing
 
@@ -56,7 +52,7 @@ Order-of-magnitude figures are enough. The point is to know which operations are
 | Round trip across a continent          | 50 ms               |
 | Round trip between continents          | 150 ms              |
 
-The gaps drive most architectural decisions: memory is roughly 1000x faster than an SSD, an SSD is roughly 100x faster than a disk seek, and one cross-continent round trip costs about as much as a thousand local SSD reads. That is the whole argument for [caching](./05-caching.md) and for serving users from a nearby region.
+The gaps drive most architectural decisions: memory is roughly 1000x faster than an SSD, an SSD is roughly 100x faster than a disk seek, and one cross-continent round trip costs about as much as a thousand local SSD reads. That is the whole argument for [caching](./03-caching.md) and for serving users from a nearby region.
 
 ### Why percentiles matter
 
@@ -111,11 +107,33 @@ Example:
 
 On average 200 requests are in flight. If the server can only process 100 concurrently, the rest queue, response time rises, and by the same formula the required concurrency rises with it. That feedback loop is why overloaded systems degrade so sharply rather than gracefully.
 
-The formula is the standard tool for sizing thread pools, connection pools, and queue depths, and it is worth rearranging: given a target latency and an expected arrival rate, it tells you the concurrency you must provision.
+### Why utilization has a ceiling
+
+Queuing delay does not grow in a straight line with load. In the simplest single-queue model, response time is roughly the service time multiplied by `1 / (1 - utilization)`:
+
+```plaintext
+utilization   latency multiplier   (service time x multiplier)
+    50%             2x             ##
+    70%            ~3x             ###
+    80%             5x             #####
+    90%            10x             ##########
+    95%            20x             ####################
+    99%           100x             ####################...  far off the chart
+```
+
+The curve is flat for most of the range and then turns almost vertical. Near full utilization there is no slack, so any small burst has nowhere to go but the queue, and the queue drains slowly because the server is already busy.
+
+That is why services are run at roughly 60-70% utilization rather than 95%. The headroom does three jobs:
+
+- **Latency**: At 60-70% the multiplier stays around 2-3x, so tail latency is predictable
+- **Bursts**: Short spikes are absorbed without the queue running away
+- **Failures**: Losing one of four instances moves the survivors from 60% to 80%, which is slower but still safe. Starting at 90%, the same loss pushes them past 100%
+
+Little's law is the standard tool for sizing thread pools, connection pools, and queue depths, and it is worth rearranging: given a target latency and an expected arrival rate, it tells you the concurrency you must provision.
 
 Practical consequences:
 
-- Latency rises long before throughput saturates. Queuing delay starts climbing well below 100% utilization, so a system that looks like it has headroom on a throughput graph may already be missing its latency SLO
+- Latency rises long before throughput saturates. Queuing delay starts climbing well below 100% utilization (see the curve above), so a system that looks like it has headroom on a throughput graph may already be missing its latency SLO
 - High throughput with deep queues still means bad latency. Measure both, and cap queue depth so overload sheds load instead of accumulating it
 - Low per-request latency does not imply high throughput. A fast but single-threaded stage caps the whole pipeline
 - **Rule of thumb**: Optimize latency on user-facing paths, throughput on batch and background pipelines
@@ -124,7 +142,7 @@ Practical consequences:
 
 ### Latency bottlenecks
 
-- Long network paths, plus DNS, TCP, and TLS setup on cold connections (see [network protocols](../01-communication/02-network-protocols.md))
+- Long network paths, plus DNS, TCP, and TLS setup on cold connections (see [networking fundamentals](../01-communication/02-networking-fundamentals.md))
 - Slow database queries and N+1 access patterns
 - Synchronous dependency chains, where each hop adds its full latency
 - Lock contention and hot keys
@@ -141,10 +159,10 @@ Practical consequences:
 ### Reduce latency
 
 - Move data and compute closer to users (CDN, regional deployments)
-- Reuse connections and use modern HTTP so setup costs are not paid per request (see [HTTP versions](../01-communication/03-http-versions.md))
+- Reuse connections and use modern HTTP so setup costs are not paid per request (see [HTTP versions](../01-communication/04-http.md))
 - Cache hot reads to avoid the expensive tier entirely
 - Parallelize independent work so its latencies overlap instead of adding up
-- Remove unnecessary remote calls; the cheapest round trip is the one you do not make
+- Remove unnecessary remote calls. The cheapest round trip is the one you do not make
 
 ### Increase throughput
 

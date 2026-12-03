@@ -5,23 +5,19 @@ concepts:
   - mttf-mttr-mtbf
   - idempotency
   - deduplication
-  - outbox-pattern
   - data-integrity-controls
-  - failure-injection
 related:
-  - 02-scalability-and-reliability/02-availability.md
+  - 02-scalability-and-reliability/08-availability.md
   - 02-scalability-and-reliability/10-resilience.md
-  - 02-scalability-and-reliability/12-observability.md
-  - 03-data-storage/08-checksums.md
-  - 04-distributed-systems/06-concurrency-control.md
   - 05-messaging-and-processing/01-messaging-patterns.md
+  - 03-data-storage/08-checksums.md
 ---
 
 # Reliability
 
 Reliability is the probability that a system produces correct results, continuously, over a period of time.
 
-Availability asks **"Is it up?"**. Reliability asks **"Is what it returned actually right?"**. See [Availability](./02-availability.md) for the full comparison of availability, reliability, and resilience.
+Availability asks **"Is it up?"**. Reliability asks **"Is what it returned actually right?"**. See [Availability](./08-availability.md) for the full comparison of availability, reliability, and resilience.
 
 ## Why reliability matters
 
@@ -35,12 +31,10 @@ Reliability is the property that matters most for:
 
 ## Reliability signals and metrics
 
-| Metric                            | Definition                                                | Improved by                           |
-| --------------------------------- | --------------------------------------------------------- | ------------------------------------- |
-| Failure rate                      | Fraction of requests or jobs that fail or return bad data | Removing failure modes                |
-| MTTF (Mean Time To Failure)       | Average time a system runs before it fails                | Fewer defects, less fragile coupling  |
-| MTTR (Mean Time To Recovery)      | Average time to restore correct service after a failure   | Detection, automation, rollback speed |
-| MTBF (Mean Time Between Failures) | Full failure-to-failure cycle for a repairable system     | Both of the above                     |
+- **Failure rate**: The fraction of requests or jobs that fail or return bad data. Improved by removing failure modes
+- **MTTF (Mean Time To Failure)**: The average time a system runs before it fails. Improved by fewer defects and less fragile coupling
+- **MTTR (Mean Time To Recovery)**: The average time to restore correct service after a failure. Improved by faster detection, automation, and rollback
+- **MTBF (Mean Time Between Failures)**: The full failure-to-failure cycle for a repairable system. Improved by both of the above
 
 These connect back to availability:
 
@@ -76,7 +70,7 @@ An operation is idempotent when performing it more than once has the same effect
 
 Ways to get it:
 
-- **Naturally idempotent operations**: `SET status = 'shipped'` is safe to repeat; `balance = balance - 10` is not
+- **Naturally idempotent operations**: `SET status = 'shipped'` is safe to repeat, but `balance = balance - 10` is not
 - **Idempotency keys**: The caller supplies a unique key per logical operation, and the server stores the result against that key and replays it on a repeat
 - **Conditional writes**: Compare-and-set on a version or `ETag` so a stale retry is rejected rather than applied
 
@@ -110,8 +104,8 @@ Reconciliation matters because prevention is never complete. Assume some fractio
 
 ### Safe retries and failure containment
 
-Retries improve reliability only when the operation is idempotent and the retry is bounded; otherwise they multiply duplicate side effects and turn a slow dependency into an outage.
-The mechanics of timeouts, exponential backoff with jitter, circuit breakers, bulkheads, and load shedding are covered in [Resilience](./10-resilience.md).
+Retries improve reliability only when the operation is idempotent and the retry is bounded. Otherwise they multiply duplicate side effects and turn a slow dependency into an outage. The mechanics of timeouts, exponential backoff with jitter, circuit breakers, bulkheads, and load shedding are covered in [Resilience](./10-resilience.md).
+
 The reliability-specific rule is the pairing: **never add a retry to an operation you have not made idempotent.**
 
 Messages that fail every attempt should end in a dead-letter queue rather than blocking the partition or being dropped. See [Messaging patterns](../05-messaging-and-processing/01-messaging-patterns.md) for the mechanics.

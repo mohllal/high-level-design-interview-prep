@@ -1,23 +1,30 @@
 # Scalability and Reliability
 
-The quality attributes a design is judged on, and the building blocks that deliver them.
+The quality attributes a design is judged on, and the building blocks that deliver them. The first half is about serving more load faster. The second half is about staying correct and available while things fail.
 
 ## Contents
 
-| Topic                                                    | Key Concepts                                                                               |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| [Latency and Throughput](./01-latency-and-throughput.md) | Latency components, round-trip time, percentiles and tail latency, bandwidth-delay product |
-| [Availability](./02-availability.md)                     | SLIs/SLOs/SLAs, availability composition, redundancy and failover, RTO/RPO, error budgets  |
-| [Reliability](./03-reliability.md)                       | Correctness over time, MTTF/MTTR/MTBF, idempotency and deduplication, outbox pattern       |
-| [Scalability](./04-scalability.md)                       | Vertical vs horizontal scaling, statelessness, data partitioning, hot keys                 |
-| [Caching](./05-caching.md)                               | Cache-aside, read/write strategies, invalidation and eviction, cache failure modes         |
-| [Proxies](./06-proxies.md)                               | Forward vs reverse proxy, sidecar proxies, TLS termination, request routing                |
-| [Load Balancing](./07-load-balancing.md)                 | Load-balancing algorithms, layer 4 vs layer 7, health checks, session affinity             |
-| [CDN](./08-cdn.md)                                       | Edge caching, push vs pull, cache-control directives, origin shielding, anycast routing    |
-| [Rate Limiting](./09-rate-limiting.md)                   | Token bucket, leaky bucket, fixed/sliding window algorithms, distributed limits            |
-| [Resilience](./10-resilience.md)                         | Cascading failures, timeouts and retries, circuit breakers, bulkheads, chaos engineering   |
-| [Circuit Breaker](./11-circuit-breaker.md)               | Closed/open/half-open state machine, failure-rate thresholds, fail-fast                    |
-| [Observability](./12-observability.md)                   | Metrics, logs, distributed tracing, sampling, RED/USE methods, alerting                    |
+### Scale and performance
+
+| Topic                                                    | Key Concepts                                                                                                      |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| [Latency and Throughput](./01-latency-and-throughput.md) | Latency components, percentiles and tail latency, bandwidth-delay product, Little's Law, queueing and utilization |
+| [Scalability](./02-scalability.md)                       | Vertical vs horizontal scaling, how a system grows, scaling by layer, autoscaling, capacity planning              |
+| [Caching](./03-caching.md)                               | Cache-aside, write strategies, invalidation, eviction, stampede and penetration, sizing a cache                   |
+| [Proxies](./04-proxies.md)                               | Forward, reverse, and sidecar proxies, TLS termination, request routing, proxy vs gateway vs load balancer        |
+| [Load Balancing](./05-load-balancing.md)                 | Algorithms, layer 4 vs layer 7, health checks, session affinity, long-lived connections, redundancy               |
+| [CDN](./06-cdn.md)                                       | Edge caching, push vs pull, cache-control directives, origin shielding, signed URLs, video segments               |
+| [Rate Limiting](./07-rate-limiting.md)                   | Token bucket, leaky bucket, window algorithms, distributed limits, client retry behavior                          |
+
+### Reliability
+
+| Topic                                      | Key Concepts                                                                                          |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| [Availability](./08-availability.md)       | SLIs, SLOs, and SLAs, the nines, composing availability, disaster recovery strategies, release safety |
+| [Reliability](./09-reliability.md)         | Correctness over time, MTTF and MTTR, idempotency, deduplication, data correctness controls           |
+| [Resilience](./10-resilience.md)           | Cascading failures, timeouts, retries and backoff, bulkheads, load shedding, chaos engineering        |
+| [Circuit Breaker](./11-circuit-breaker.md) | Closed, open, and half-open states, failure accounting, trial requests, granularity, anti-patterns    |
+| [Observability](./12-observability.md)     | Metrics, logs, and traces, RED and USE methods, sampling, cardinality, SLO burn-rate alerting         |
 
 ---
 

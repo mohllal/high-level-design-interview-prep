@@ -2,17 +2,15 @@
 title: "Observability"
 concepts:
   - monitoring-vs-observability
-  - metrics
-  - logs
+  - metrics-logs-traces
   - distributed-tracing
   - trace-sampling
-  - opentelemetry
   - red-and-use-methods
   - slo-burn-rate-alerting
+  - metric-cardinality
 related:
   - 02-scalability-and-reliability/01-latency-and-throughput.md
-  - 02-scalability-and-reliability/02-availability.md
-  - 02-scalability-and-reliability/03-reliability.md
+  - 02-scalability-and-reliability/08-availability.md
   - 02-scalability-and-reliability/10-resilience.md
 ---
 
@@ -64,6 +62,15 @@ Request-level end-to-end timing across services, with a span per hop.
 
 The three work as a sequence: **metrics detect a problem, traces localize it to a service or dependency, and logs explain what happened there.** They are only useful together if they share correlation identifiers, so propagate a trace ID and attach it to every log line.
 
+```mermaid
+graph LR
+    M["Metrics<br/>checkout p99 jumped at 14:02"] -->|"exemplar or time window"| T["Traces<br/>slow span: payment-service -> db"]
+    T -->|"trace_id=4bf92f..."| L["Logs<br/>payment-service: lock wait timeout on orders row"]
+    M -.detect.-> D1[What is wrong]
+    T -.localize.-> D2[Where it is wrong]
+    L -.explain.-> D3[Why it is wrong]
+```
+
 ## Choosing what to measure
 
 Two well-known checklists cover most cases, and answer different questions:
@@ -74,7 +81,7 @@ Two well-known checklists cover most cases, and answer different questions:
 | USE                 | Resources (CPU, disk, pool, queue)    | Utilization, Saturation, Errors      |
 | Four golden signals | Any user-facing service               | Latency, traffic, errors, saturation |
 
-RED tells you what users are experiencing; USE tells you which resource is the constraint. A service with a healthy RED profile and a saturated thread pool is about to have an incident, and only USE sees it coming.
+RED tells you what users are experiencing. USE tells you which resource is the constraint. A service with a healthy RED profile and a saturated thread pool is about to have an incident, and only USE sees it coming.
 
 For latency, always record distributions rather than averages. An average hides the tail that users actually complain about, so alert and report on p95 and p99. See [Latency and throughput](./01-latency-and-throughput.md).
 
@@ -112,10 +119,8 @@ Asynchronous hops are the step teams usually miss: trace context has to travel i
 
 Sampling controls trace volume and cost while trying to preserve high-value diagnostic traces.
 
-| Sampling type     | When it's decided              | Trade-offs                                                                           | Typical method                          |
-| ----------------- | ------------------------------ | ------------------------------------------------------------------------------------ | --------------------------------------- |
-| **Head sampling** | At request start (root span)   | Low overhead, but can miss rare failures                                             | Probabilistic (e.g., 20% of traces)     |
-| **Tail sampling** | After the full trace completes | Better error/slow-trace capture, but needs more collector memory to buffer the trace | Threshold-based (e.g., latency > 100ms) |
+- **Head sampling**: The keep-or-drop decision is made at request start, on the root span, usually probabilistically (for example 20% of traces). Overhead is low, but rare failures are easy to miss because the decision is made before anyone knows how the request will turn out
+- **Tail sampling**: The decision is made after the full trace completes, usually by rule (for example, keep every trace with an error or a latency above 100 ms). It captures the interesting traces far better, but the collector must buffer every trace in memory until it finishes
 
 Practical starter policy:
 
@@ -143,7 +148,7 @@ What to watch:
 Telemetry is only useful if the right signal reaches a human at the right time.
 
 - **Alert on symptoms, not causes**: Page on "checkout error rate is above the SLO", not on "CPU is at 80%". High CPU with happy users is not an incident
-- **Alert on SLO burn rate**: Compare how fast the [error budget](./02-availability.md) is being consumed against the rate that would exhaust it for the period. Use a fast window to catch sharp outages and a slow window to catch slow degradation
+- **Alert on SLO burn rate**: Compare how fast the [error budget](./08-availability.md) is being consumed against the rate that would exhaust it for the period. Use a fast window to catch sharp outages and a slow window to catch slow degradation
 - **Page only on what is both urgent and actionable**: Everything else becomes a ticket or a dashboard
 - **Attach context to the alert**: Link the runbook, the dashboard, and the relevant trace query, so the responder starts diagnosing instead of hunting
 
@@ -151,17 +156,31 @@ Alert fatigue is a reliability problem, not just an annoyance. A team that has l
 
 ## How telemetry ties back to reliability and resilience
 
-Observability is not a separate concern from the previous documents; it is how their goals are measured and enforced.
+Observability is not a separate concern from the previous documents. It is how their goals are measured and enforced.
 
-- **[Availability](./02-availability.md)**: SLIs are computed from metrics, and the error budget only exists because something is counting successful versus failed requests
-- **[Reliability](./03-reliability.md)**: MTTR is mostly detection plus diagnosis time, which is exactly what good telemetry shortens. Correctness failures are also invisible by default, so measure them deliberately: reconciliation drift, duplicate-processing counts, and validation rejection rates
+- **[Availability](./08-availability.md)**: SLIs are computed from metrics, and the error budget only exists because something is counting successful versus failed requests
+- **[Reliability](./09-reliability.md)**: MTTR is mostly detection plus diagnosis time, which is exactly what good telemetry shortens. Correctness failures are also invisible by default, so measure them deliberately: reconciliation drift, duplicate-processing counts, and validation rejection rates
 - **[Resilience](./10-resilience.md)**: Every resilience mechanism needs its own telemetry, or you cannot tell whether it is working or hiding a problem. Instrument circuit breaker state transitions, retry counts and retry budget consumption, fallback and degraded-response rates, load-shedding counts, queue depth, and pool saturation
 
 A circuit breaker that has been open for two hours is a silent outage unless something is watching its state. The same is true of a fallback that quietly serves stale data to every user.
 
+## Metric cardinality
+
+A metric is stored as one time series per unique combination of label values, so labels multiply rather than add.
+
+```plaintext
+http_requests_total{endpoint, status_class, region}
+    50 endpoints x 5 status classes x 4 regions          =         1,000 series
+
+add a user_id label with 1,000,000 users
+    1,000 x 1,000,000                                    = 1,000,000,000 series
+```
+
+The first is cheap. The second will be rejected or will dominate the monitoring bill. Unbounded values (user ID, request ID, full URL, error message text) belong in logs and traces, which are indexed per event, not in metric labels.
+
 ## Common pitfalls
 
-- High-cardinality labels (user ID, request ID, full URL) causing metric cost explosions
+- High-cardinality labels (user ID, request ID, full URL) causing metric cost explosions, as shown above
 - Logging high volume with low signal, so the useful line is unfindable
 - Missing correlation IDs, which makes cross-service debugging manual guesswork
 - Alert fatigue from low-signal, cause-based thresholds
