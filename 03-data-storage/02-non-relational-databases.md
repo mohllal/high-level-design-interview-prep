@@ -7,14 +7,11 @@ concepts:
   - graph-databases
   - base-consistency-model
   - embedding-vs-referencing
-  - partition-key-design
   - local-vs-global-secondary-index
-  - read-your-writes-consistency
 related:
   - 03-data-storage/01-relational-databases.md
   - 03-data-storage/03-sql-vs-nosql.md
-  - 03-data-storage/04-database-indexes.md
-  - 04-distributed-systems/02-database-replication.md
+  - 03-data-storage/08-wide-column-databases.md
   - 04-distributed-systems/03-database-partitioning.md
   - 04-distributed-systems/05-cap-and-pacelc-theorems.md
 ---
@@ -44,14 +41,14 @@ If you join five tables and enforce foreign keys, a relational primary is still 
 
 ## ACID and BASE
 
-A relational engine gives ACID over a unit that spans **many rows in many tables** — see [Relational Databases](./01-relational-databases.md) for what each letter means.
-**BASE** (Basically Available, Soft state, Eventual consistency) is the label usually attached to the stores here.
-It is best read not as a different set of concerns but as the **same** concerns with two dials turned: the atomic unit shrinks, and consistency moves from `COMMIT` time to *eventually*.
+A relational engine gives ACID over a unit that spans **many rows in many tables**. See [Relational Databases](./01-relational-databases.md) for what each letter means.
+
+**BASE** (Basically Available, Soft state, Eventual consistency) is the label usually attached to the stores here. It is best read not as a different set of concerns but as the **same** concerns with two dials turned: the atomic unit shrinks, and consistency moves from `COMMIT` time to *eventually*.
 
 | Concern                | Relational default (ACID)                             | Common non-relational default (BASE)                       |
 | ---------------------- | ----------------------------------------------------- | ---------------------------------------------------------- |
 | Unit of atomicity      | Many rows, many tables, one `COMMIT`                  | One key, one document, or one partition                    |
-| Constraints            | Declared and enforced by the engine (PK, FK, `CHECK`) | Local at best; cross-partition uniqueness is the app's job |
+| Constraints            | Declared and enforced by the engine (PK, FK, `CHECK`) | Local at best. Cross-partition uniqueness is the app's job |
 | Read after write       | A committed write is immediately visible              | Replicas converge, on no promised schedule                 |
 | During a partition     | Refuse the write rather than diverge                  | Stay writable and reconcile afterwards                     |
 | Failure you design for | A transaction that rolled back                        | A stale read and two writes that have to be merged         |
@@ -65,7 +62,7 @@ The right-hand column is a **common default**, not a property of the category. P
 - **Cassandra**: Lets you choose `R` and `W` per request, so the same cluster can be strict or loose
 - **Neo4j**: Typically a strongly consistent cluster with one write leader
 
-Do not write "NoSQL = BASE = AP" on a whiteboard. Name the product's **default write path** and say what happens to it during a partition — see [CAP and PACELC](../04-distributed-systems/05-cap-and-pacelc-theorems.md) for the framing and [Replication](../04-distributed-systems/02-database-replication.md) for the quorum mechanics.
+Do not write "NoSQL = BASE = AP" on a whiteboard. Name the product's **default write path** and say what happens to it during a partition. See [CAP and PACELC](../04-distributed-systems/05-cap-and-pacelc-theorems.md) for the framing and [Replication](../04-distributed-systems/02-database-replication.md) for the quorum mechanics.
 
 Eventual consistency means replicas **converge**. It does not say when. If a user must see their own write, you still need read-your-writes: route them to the primary, pin a session token, or size `R` and `W` so the quorums overlap.
 
@@ -89,6 +86,20 @@ Painful:
 - **Embed** when the nested data is bounded and read with the parent (an address on a user).
 - **Reference** (`userId`) when the nested set is large or shared (all of a user's orders).
 
+```plaintext
+EMBED: bounded, read together              REFERENCE: unbounded or shared
+
+users/42                                   users/42
+{                                          { "name": "Alice" }
+  "name": "Alice",
+  "address": {                             orders/9001  { "userId": 42, "total": 40 }
+    "city": "Paris",                       orders/9002  { "userId": 42, "total": 15 }
+    "zip": "75001"                         orders/9003  { "userId": 42, "total": 99 }
+  }                                        ... grows forever, queried by userId
+}
+one fetch, one atomic update               the user document stays small
+```
+
 A 16MB document full of unbounded arrays is a trap: you have reinvented a table, with worse querying and a rewrite of the whole document on every append.
 
 Transactions start as **single-document atomic**. Treat anything wider as the same problem as a cross-row SQL transaction, plus the cost of coordinating partitions.
@@ -105,7 +116,7 @@ Cheap:
 Painful:
 
 - Querying by value ("all keys whose JSON contains `city=Paris`")
-- Secondary indexes, unless the product adds them — and then you are not in pure key-value territory anymore
+- Secondary indexes, unless the product adds them (and then you are not in pure key-value territory anymore)
 
 The value is **opaque** to the store. If you need to filter on fields inside it, you either lift them into the key (`user:42:session`) or pick a different store.
 
@@ -119,7 +130,7 @@ Do not use "Redis" and "durable system of record" in the same sentence unless yo
 
 ## Wide-column (column-family)
 
-**Unit:** a partition key, then sparse columns grouped in families (Cassandra, HBase).
+**Unit:** a partition key, then sparse columns grouped in families (Cassandra, HBase). The data model, storage engine, and modeling patterns are covered in depth in [wide-column databases](./08-wide-column-databases.md).
 
 Cheap:
 
@@ -169,10 +180,10 @@ If the data is "events over time" **and** the query is always time-bounded, use 
 
 ## Secondary indexes and the second access path
 
-The primary key is effectively free, because it decides where the data lives. **Every other query needs an index**, and in a partitioned store the index is partitioned too. The structures are the same ones a relational engine uses — see [Indexes](./04-database-indexes.md) — but partitioning gives them two shapes:
+The primary key is effectively free, because it decides where the data lives. **Every other query needs an index**, and in a partitioned store the index is partitioned too. The structures are the same ones a relational engine uses (see [Indexes](./04-database-indexes.md)), but partitioning gives them two shapes:
 
 - **Local secondary index**: Each partition indexes only its own rows. Writes stay inside one partition, so they are cheap. A query that does not name the partition key has to ask **every** partition and merge the results (scatter-gather), which gets worse as the cluster grows.
-- **Global secondary index**: The index is partitioned by the indexed column, so a lookup reaches one partition. The write now touches two partitions, so it is either slower or applied asynchronously — which is why DynamoDB's global secondary indexes are eventually consistent with the base table.
+- **Global secondary index**: The index is partitioned by the indexed column, so a lookup reaches one partition. The write now touches two partitions, so it is either slower or applied asynchronously. That is why DynamoDB's global secondary indexes are eventually consistent with the base table.
 
 See [Partitioning](../04-distributed-systems/03-database-partitioning.md) for how those indexes are spread and resharded.
 
@@ -199,13 +210,13 @@ You pay for it at write time:
 
 That is a good deal when reads dominate and you have a story for refresh, and a bad one when the duplicated field changes constantly.
 
-Relational systems denormalize for the same reason ([why you still denormalize](./01-relational-databases.md#why-you-still-denormalize)); the difference is that these stores usually **start** denormalized, because there is no cheap join planner to fall back on.
+Relational systems denormalize for the same reason ([why you still denormalize](./01-relational-databases.md#why-you-still-denormalize)). The difference is that these stores usually **start** denormalized, because there is no cheap join planner to fall back on.
 
 ## Transactions and constraints
 
 Do not assume "NoSQL has no transactions." Assume instead:
 
-- **Atomicity** is defined for a documented scope — one key, one document, one partition — and you have to know which
+- **Atomicity** is defined for a documented scope (one key, one document, or one partition), and you have to know which
 - **Uniqueness** and **referential integrity** are either partition-local, an extra index table you maintain, or your problem in the application
 
 If the invariant is "never double-charge," you need a real transaction or an idempotent ledger keyed by a request id. A document store does not provide that across two collections and three partitions just because it is fast.

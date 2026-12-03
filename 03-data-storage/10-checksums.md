@@ -1,34 +1,30 @@
 ---
 title: "Checksums"
 concepts:
-  - checksums
-  - crc
   - error-detection
-  - data-integrity-verification
+  - crc
   - end-to-end-integrity
-  - message-authentication-codes
+  - checksum-vs-hash-vs-mac
 related:
-  - 01-communication/02-network-protocols.md
-  - 02-scalability-and-reliability/03-reliability.md
   - 04-distributed-systems/01-hashing.md
-  - 03-data-storage/07-bloom-filters.md
-  - 04-distributed-systems/02-database-replication.md
+  - 02-scalability-and-reliability/09-reliability.md
+  - 03-data-storage/12-distributed-file-systems.md
 ---
 
 # Checksums
 
 A checksum is a small fixed-size value computed from a block of data so that accidental corruption can be detected later.
 
-Checksums are hashing put to work on the **integrity** job — answering "did these bytes change?" — rather than the distribution job that spreads keys across nodes or the membership job that a Bloom filter does (see [Hashing](../04-distributed-systems/01-hashing.md) for the three roles side by side).
+Checksums are hashing put to work on the **integrity** job, answering "did these bytes change?". That is a different job from spreading keys across nodes (distribution) or answering set membership (what a Bloom filter does). See [Hashing](../04-distributed-systems/01-hashing.md) for the three roles side by side.
 
-The job changes what you want from the function: distribution wants speed and uniformity, integrity wants a high probability that any change to the data changes the digest.
+The job changes what you want from the function. Distribution wants speed and uniformity, while integrity wants a high probability that any change to the data changes the digest.
 
 **Core idea:**
 
 - The sender computes a checksum over the data.
 - The data and the checksum travel or are stored together.
 - The receiver recomputes the checksum over what it actually got.
-- Equal means the data is almost certainly intact; unequal means corruption has been detected.
+- Equal means the data is almost certainly intact. Unequal means corruption has been detected.
 
 Note the asymmetry. A mismatch is proof that something is wrong. A match is only strong evidence that nothing is, which is why the choice of algorithm is really a choice about how strong that evidence needs to be.
 
@@ -75,14 +71,14 @@ No checksum stops deliberate tampering on its own. An attacker who modifies the 
 
 ## Common algorithms
 
-| Algorithm          | Output size   | Speed          | Use it for                                                                          |
-| ------------------ | ------------- | -------------- | ----------------------------------------------------------------------------------- |
-| **CRC32 / CRC32C** | 32-bit        | Very fast      | Packets, storage blocks, log records; CRC32C is hardware-accelerated on modern CPUs |
-| **Adler-32**       | 32-bit        | Very fast      | Legacy compressed streams such as zlib; weaker than CRC32 on short inputs           |
-| **xxHash**         | 32/64/128-bit | Extremely fast | Bulk in-memory verification where speed dominates                                   |
-| **MD5**            | 128-bit       | Moderate       | Legacy integrity fields only; broken for anything security-related                  |
-| **SHA-256**        | 256-bit       | Moderate       | Content addressing, artifact and backup verification                                |
-| **HMAC-SHA256**    | 256-bit       | Moderate       | Integrity plus authenticity, using a shared secret                                  |
+| Algorithm          | Output size   | Speed          | Use it for                                                                           |
+| ------------------ | ------------- | -------------- | ------------------------------------------------------------------------------------ |
+| **CRC32 / CRC32C** | 32-bit        | Very fast      | Packets, storage blocks, log records (CRC32C is hardware-accelerated on modern CPUs) |
+| **Adler-32**       | 32-bit        | Very fast      | Legacy compressed streams such as zlib, weaker than CRC32 on short inputs            |
+| **xxHash**         | 32/64/128-bit | Extremely fast | Bulk in-memory verification where speed dominates                                    |
+| **MD5**            | 128-bit       | Moderate       | Legacy integrity fields only, broken for anything security-related                   |
+| **SHA-256**        | 256-bit       | Moderate       | Content addressing, artifact and backup verification                                 |
+| **HMAC-SHA256**    | 256-bit       | Moderate       | Integrity plus authenticity, using a shared secret                                   |
 
 CRC32C is the usual default for new systems that need pure error detection: it has CRC-32's detection properties and a dedicated CPU instruction on x86-64 and ARM, so it is effectively free on the data path.
 
@@ -91,7 +87,7 @@ CRC32C is the usual default for new systems that need pure error detection: it h
 ### Network communication
 
 - Ethernet appends a CRC-32 frame check sequence, and corrupted frames are dropped by the receiving NIC.
-- IP, TCP, and UDP carry a 16-bit checksum; a failed TCP checksum drops the segment and the sender retransmits it.
+- IP, TCP, and UDP carry a 16-bit checksum. A failed TCP checksum drops the segment, and the sender retransmits it.
 - TLS goes further, using authenticated encryption so that both accidental corruption and tampering are rejected.
 
 ### Storage systems
@@ -108,14 +104,12 @@ CRC32C is the usual default for new systems that need pure error detection: it h
 
 ### API and file upload workflows
 
-- Clients send a checksum alongside the payload, such as an S3 upload with a `Content-MD5` or CRC32C header, and the server rejects the object if its own computation disagrees.
+- Clients send a checksum alongside the payload, such as an S3 upload with a `Content-MD5` or CRC32C header, and the server rejects the object if its own computation disagrees. See [object storage](./11-object-storage.md) for the upload flow.
 - Multipart uploads checksum each part independently, so a single bad part is retried instead of the whole transfer.
 
 ## End-to-end integrity
 
-Every checksum above covers one hop or one layer.
-A TCP checksum protects a segment on the wire, and an Ethernet CRC protects a frame between two adjacent devices.
-Neither covers the data while it:
+Every checksum above covers one hop or one layer. A TCP checksum protects a segment on the wire, and an Ethernet CRC protects a frame between two adjacent devices. Neither covers the data while it:
 
 - Sits in a router's memory
 - Passes through a proxy that terminates and re-establishes the connection
@@ -123,7 +117,7 @@ Neither covers the data while it:
 
 Corruption introduced in those gaps is faithfully re-checksummed by the next hop and forwarded as if it were correct.
 
-This is why serious storage and data pipelines compute a checksum at the original producer, carry it with the data, and verify it at the final consumer, independently of whatever per-hop checks happen in between. The per-hop checks are still worth having, because they catch errors early and cheaply; they just cannot be the only line of defense.
+This is why serious storage and data pipelines compute a checksum at the original producer, carry it with the data, and verify it at the final consumer, independently of whatever per-hop checks happen in between. The per-hop checks are still worth having, because they catch errors early and cheaply. They just cannot be the only line of defense.
 
 ## Trade-offs
 
@@ -150,10 +144,10 @@ This is why serious storage and data pipelines compute a checksum at the origina
 
 ## Interview talking points
 
-- Checksums are for **error detection**, not security; say MAC or signature the moment an attacker enters the threat model.
-- Name where the checksum is computed and where it is verified. End-to-end verification is the interesting answer; per-hop is the default.
+- Checksums are for **error detection**, not security. Say MAC or signature the moment an attacker enters the threat model.
+- Name where the checksum is computed and where it is verified. End-to-end verification is the interesting answer, and per-hop is the default.
 - Pair detection with a recovery path: retransmit, read another replica, or rebuild from parity.
-- CRC32C is the sensible default for throughput-sensitive paths; SHA-256 when the digest also has to identify the content.
+- CRC32C is the sensible default for throughput-sensitive paths. Use SHA-256 when the digest also has to identify the content.
 - Storage systems need background scrubbing, because corruption that is never read is never detected.
 
 ## Reference materials
