@@ -1,225 +1,209 @@
-# High Level Design Interview Template
+---
+title: "Interview template"
+concepts:
+  - delivery-framework
+  - functional-and-non-functional-requirements
+  - core-entities
+  - api-design
+  - high-level-design
+  - deep-dives
+related:
+  - 00-interview-playbook/02-back-of-the-envelope-calculations.md
+  - 01-communication/05-communication-patterns.md
+  - 01-communication/06-rest-api.md
+  - 09-case-studies/01-url-shortening-system.md
+---
 
-A practical template for high level design interviews, focusing on the most important aspects that interviewers typically evaluate.
+> **Note**: This template follows the structure of the [Hello Interview delivery framework](https://www.hellointerview.com/learn/system-design/in-a-hurry/delivery). The steps, their order, and the time boxes come from that framework. The wording and the running example are my own.
 
-## 1. Clarify Requirements (5-10 minutes)
+# Interview template
 
-### Functional Requirements
+The most common way to fail a system design interview is not a wrong technology choice. It is running out of time without a working design. Interviewers rarely call this out directly. It usually shows up in feedback as weak "communication" or "time management".
 
-- **Core Features** - Essential functionalities the system must support
-- **Use Cases** - Primary user interactions and workflows
-- **Data Operations** - What data needs to be stored, retrieved, updated, deleted
+The fix is not to work faster. It is to spend the time on what the interviewer is actually evaluating, in a fixed order, so that a complete design exists early and the rest of the session improves it. A fixed structure also gives you somewhere to return to when a question throws you off.
 
-### Non-Functional Requirements
-
-- **Scalability** - Expected growth in users, data, and traffic
-- **Performance** - Latency and throughput requirements
-- **Availability** - Uptime requirements (e.g., 99.9%, 99.99%)
-- **Consistency** - Data consistency requirements (strong, eventual, etc.)
-
-### Constraints & Assumptions
-
-- **Technical Constraints** - Technology limitations, budget constraints
-- **Assumptions** - Key assumptions about usage patterns, user behavior
-
-### Out of Scope
-
-- **Features not included** - What we're explicitly not building
-
-## 2. Resource Estimation (5-10 minutes)
-
-### Scale Assumptions
-
-- **Daily Active Users (DAU)** - Number of active users per day
-- **Peak vs Average Load** - Traffic patterns and peak usage times
-- **Geographic Distribution (if relevant)** - Where users are located globally
-- **Data Retention (if relevant)** - How long data should be stored
-
-### Traffic Estimation
-
-- **Read-to-Write Ratio** - Balance between read and write operations
-- **Queries Per Second (QPS)**
-  - Write QPS: `Total Writes per Day / 86400 seconds`
-  - Read QPS: `Write QPS × Read-to-Write Ratio`
-- **Peak Traffic** - Expected peak load (usually 2-3x average)
-
-### Storage Estimation
-
-- **Data Size per Entity** - Average size of each data record
-- **Daily Storage Growth** - `Daily Writes × Average Record Size`
-- **Total Storage Requirements** - `Daily Growth × Retention Period`
-
-### Bandwidth Estimation
-
-- **Write Bandwidth** - `Write QPS × Average Request Size`
-- **Read Bandwidth** - `Read QPS × Average Response Size`
-- **Total Bandwidth** - Combined read and write bandwidth
-
-### Cache Estimation
-
-- **Cache Hit Ratio** - Percentage of requests served from cache
-- **Cacheable Data** - What data can be cached
-- **Cache Size** - `Cacheable Requests × Average Data Size × Cache Duration`
-
-### Server Estimation
-
-- **Requests per Server** - Typical capacity of a single server
-- **Number of Servers** - `Total QPS / Requests per Server`
-- **Resource Requirements** - CPU, memory, storage per server
-
-## 3. Core System Components (5-8 minutes)
-
-### System Components
-
-- **Core Services** - Main application services
-- **Data Layer** - Databases, caches, file storage
-- **Infrastructure** - Load balancers, CDN, message queues
-- **External Services** - Third-party integrations
-
-### API Design
-
-- **RESTful Endpoints** - HTTP methods, URLs, parameters
-- **Request/Response Format** - JSON schemas, data structures
-- **Rate Limiting (if relevant and in scope)** - Request limits per user/IP
-
-#### Example API Endpoints
+## The steps at a glance
 
 ```plaintext
-POST /api/v1/urls
-GET /api/v1/urls/{shortUrl}
-DELETE /api/v1/urls/{shortUrl}
+ 0 min                                                                         ~45 min
+ |                                                                                |
+ [ Requirements ][Entities][   API   ][ Data flow ][   High-level design   ][ Deep dives ]
+    ~5 min        ~2 min     ~5 min     optional        10-15 min             ~10 min
+                                         ~5 min
+
+ goal: a working, end-to-end design by the end of the high-level design step,
+       then spend the remaining time making it meet the non-functional requirements
 ```
 
-## 4. High-Level Design (10-15 minutes)
+Each step produces something concrete that the next one builds on:
 
-### Component Diagram
+1. **Requirements** produce a short list of features and a few measurable qualities
+2. **Core entities** produce the nouns the system stores and exchanges
+3. **API** produces the endpoints, one per feature
+4. **Data flow** (optional) produces the sequence of processing stages
+5. **High-level design** produces a diagram that serves every endpoint
+6. **Deep dives** produce the changes that make the design meet its qualities at scale
 
-```mermaid
-graph TD
-    A[Client] --> B[Load Balancer]
-    B --> C[API Gateway]
-    C --> D[Application Services]
-    D --> E[Database]
-    D --> F[Cache]
-    D --> G[Message Queue]
+The running example below is a URL shortener. The full design is in the [URL shortening case study](../09-case-studies/01-url-shortening-system.md).
+
+## 1. Requirements (about 5 minutes)
+
+Start by agreeing on what you are building. Split the requirements into what the system does and how well it must do it, and keep both lists short.
+
+### Functional requirements
+
+Functional requirements are the features, written as "users should be able to..." statements. Ask the interviewer focused questions the way you would ask a product owner, then narrow the list to the top three or so.
+
+For a URL shortener:
+
+- Users should be able to submit a long URL and get back a short one
+- Users should be able to open a short URL and be redirected to the long one
+- Users should be able to choose a custom alias (optional, confirm with the interviewer)
+
+Real products have dozens of features. Picking the few that matter is part of what is being evaluated, so a long list counts against you, not for you. Say out loud what you are leaving out (analytics, user accounts, link editing) so the interviewer can redirect you.
+
+### Non-functional requirements
+
+Non-functional requirements are the qualities, written as "the system should..." statements. Pick the three to five that actually shape this design, and put a number on each one. "Low latency" says nothing. "Redirects complete in under 100 ms at p99" is something you can design for.
+
+A checklist to scan for the ones that matter:
+
+- **Consistency vs availability**: During a network partition, is it worse to show stale data or to refuse requests? See [CAP and PACELC](../04-distributed-systems/06-cap-and-pacelc.md)
+- **Scale**: How many users and requests, how bursty, and what is the read to write ratio
+- **Latency**: Which operations are user-facing, and how fast they must be
+- **Durability**: Which data must never be lost
+- **Fault tolerance**: What must keep working when a component fails
+- **Security**: Authentication, authorization, and abuse
+- **Environment**: Constraints of the clients, such as mobile bandwidth or battery
+- **Compliance**: Legal or regulatory rules about the data
+
+For a URL shortener:
+
+- The system should redirect in under 100 ms at p99
+- The system should favor availability over consistency for redirects (a new link appearing a few seconds late is acceptable)
+- The system should handle about 100 million new links a day and about 100 times as many redirects
+- Short codes should be unique and not guessable in sequence
+
+### Capacity estimation
+
+Detailed estimation is often not worth the time. Computing storage and requests per second only to conclude "that is a lot" adds nothing to the design.
+
+Tell the interviewer up front that you will do the math at the point where a number changes a decision. For a URL shortener that moment comes when choosing the short code length: 100 million links a day for several years means hundreds of billions of codes, which decides how many characters the code needs. When estimation does matter, [back-of-the-envelope calculations](./02-back-of-the-envelope-calculations.md) covers the techniques.
+
+## 2. Core entities (about 2 minutes)
+
+List the main things the system stores and the API exchanges. This is a quick first draft, not a schema. Fields and relationships come later, during the high-level design, and new entities usually appear as the design grows.
+
+Two questions find them:
+
+- Who are the actors, and are any of them the same thing?
+- Which nouns do the functional requirements mention?
+
+For a URL shortener:
+
+- Link: the short code and the long URL it points to
+- User: only if the interviewer kept accounts in scope
+
+Choose clear names. Some interviewers notice naming, and a good name makes the rest of the discussion easier.
+
+## 3. API or system interface (about 5 minutes)
+
+Define the contract between the system and its clients. In most designs each functional requirement maps to one or two endpoints.
+
+Choose the style without overthinking it:
+
+- **REST** is the default for most products. See [REST API](../01-communication/06-rest-api.md)
+- **GraphQL** fits when many different clients need different shapes of the same data
+- **gRPC** fits internal, latency-sensitive calls between services
+- **WebSockets or SSE** are added for real-time features once the core API is in place. See [real-time communication](../01-communication/07-realtime-communication.md)
+
+The choice is covered in [communication patterns](../01-communication/05-communication-patterns.md).
+
+For a URL shortener:
+
+```plaintext
+POST /v1/links                      body: { "longUrl": "...", "alias": "..." (optional) }
+                                    returns: { "shortUrl": "https://sho.rt/aB3x9Z" }
+
+GET  /{shortCode}                   returns: 302 redirect to the long URL
 ```
 
-### Data Flow
+Two habits worth keeping:
 
-- **Request Flow** - How requests move through the system
-- **Response Flow** - How responses are generated and returned
-- **Background Processing** - Asynchronous operations and workflows
+- **Use plural nouns for resources** (`/links`, not `/link` or `/createLink`)
+- **Take the caller's identity from the auth token**, not from a user ID in the body or path. A user ID in the request is something the client can change
 
-### Scalability Strategy
+## 4. Data flow (optional, about 5 minutes)
 
-- **Horizontal Scaling** - Adding more servers/instances
-- **Vertical Scaling** - Increasing server resources
-- **Database Scaling** - Read replicas, sharding, partitioning
+This step only applies to systems that are mostly a processing pipeline, such as a web crawler, a video transcoding service, or an analytics ingestion system. For those, write the stages as a numbered list before drawing anything, and use it to drive the high-level design.
 
-## 5. Detailed Design (15-20 minutes)
+A web crawler, for example:
 
-### Database Design
+1. Take URLs from the frontier
+2. Fetch each page
+3. Extract text and outgoing links
+4. Store the content
+5. Add new links back to the frontier and repeat
 
-- **Database Choice** - SQL vs NoSQL and specific selection
-- **Schema Design** - Key tables/collections and relationships
-- **Indexing Strategy** - Important indexes for performance
-- **Data Partitioning (if relevant and in scope)** - Sharding strategy, partition keys
+A URL shortener is a request-response system with no long pipeline, so this step is skipped.
 
-#### Example Schema
+## 5. High-level design (10 to 15 minutes)
 
-| Field       | Type     | Description          | Example                 |
-|-------------|----------|----------------------|-------------------------|
-| id          | String   | Primary key          | "abc123"                |
-| originalUrl | String   | Original URL         | "<https://example.com>" |
-| createdAt   | DateTime | Creation timestamp   | "2024-01-01T00:00:00Z"  |
-| expiresAt   | DateTime | Expiration timestamp | "2024-12-31T23:59:59Z"  |
+Draw the components and the arrows between them: clients, services, databases, caches, and queues. The goal is a design that satisfies every endpoint, and therefore every functional requirement.
 
-### Core Algorithms (if relevant)
+How to build it:
 
-- **Key Algorithms** - Important algorithms for system functionality
-- **Data Structures** - Efficient data structures for operations
+- **Go one endpoint at a time.** Take the first endpoint, draw what serves it, then the next. Walk through each request from arrival to response, saying which components it touches and what state changes
+- **Add data model detail where the data lands.** When a request reaches a database, write the important fields next to it. Only the fields the design depends on, with no types and no full schema
+- **Start simple.** Satisfy the functional requirements first with the plainest design that works. When you see a scaling or reliability issue, say so out loud and note it on the side, then keep going. Those notes become the deep dives
+- **Know your drawing tool.** In a virtual interview you draw in a shared tool such as Excalidraw. Find out which one in advance and practice with it
 
-## 6. Scalability & Reliability (10-15 minutes)
+For a URL shortener, the first version:
 
-### Scaling Strategies
+```plaintext
+create:    client --POST /v1/links--> [ Link service ] --insert--> [ Links DB ]
+                                                                    short_code (PK)
+                                                                    long_url
+                                                                    created_at
 
-- **Horizontal Scaling** - Adding more servers/instances
-- **Database Scaling** - Read replicas, sharding, partitioning
-- **Load Balancing** - How to distribute traffic
+redirect:  client --GET /aB3x9Z--> [ Link service ] --lookup by short_code--> [ Links DB ]
+                                          |
+                                          +--> 302 Location: <long_url>
+```
 
-### Reliability & Fault Tolerance
+This already works end to end. It does not yet meet the latency or scale requirements, and that is fine at this point.
 
-- **Data Replication** - How to ensure data availability
-- **Failover Mechanisms** - Handling component failures
-- **Consistency vs Availability** - Trade-offs and decisions
+The most common mistake in this step is adding caches, queues, and sharding before the basic design is complete, and running out of time with nothing that works.
 
-### Performance Optimization
+## 6. Deep dives (about 10 minutes)
 
-- **Caching** - Where and what to cache and how to invalidate it
-- **Bottlenecks** - Potential performance issues
-- **Mitigation Strategies** - How to address bottlenecks
-- **Monitoring** - Key metrics to track
+Use the remaining time to make the design meet the non-functional requirements. Go through them one by one, find the bottlenecks and failure points, and handle the edge cases.
 
-## 7. Trade-offs & Discussion (5-10 minutes)
+For a URL shortener:
 
-### Design Decisions
+- Redirect latency and read volume: Redirects outnumber creates about 100 to 1, so put a cache in front of the database, keyed by short code. See [caching](../02-scalability-and-reliability/03-caching.md)
+- Unique, non-sequential codes at scale: Compare hashing the long URL, a counter encoded in base62, and pre-allocated ID ranges. See [unique ID generation](../04-distributed-systems/08-unique-id-generation.md)
+- Data growth: Hundreds of billions of rows need partitioning by short code. See [database partitioning](../04-distributed-systems/03-database-partitioning.md)
+- Availability: Replicas and multiple zones so redirects survive a node or zone failure. See [availability](../02-scalability-and-reliability/08-availability.md)
 
-- **Technology Choices** - Why specific technologies were selected
-- **Architecture Trade-offs** - Pros and cons of chosen approach
-- **Alternative Approaches** - Other solutions considered and why not chosen
+The interviewer will also steer this step toward what they want to see. Leave room for their questions instead of talking through every possible improvement. Talking over the interviewer costs more than missing one detail.
 
-### Future Considerations
+## What changes with seniority
 
-- **Scalability Limits** - How system handles 10x, 100x growth
-- **Feature Extensions** - How to add new features
+- **Mid-level**: The bar is a complete, working design. Delivering the high-level design in time matters more than depth, and it is fine for the interviewer to point out what needs improving in the deep dives
+- **Senior and above**: You are expected to find the weak points yourself and lead the deep dives, while still leaving room for the interviewer to steer
 
-## Interview Tips
+## Common mistakes
 
-### Time Management
+- Listing too many features instead of choosing the few that matter
+- Non-functional requirements without numbers
+- Spending ten minutes on capacity math that never changes a decision
+- Writing a full schema before the design exists
+- Taking user identity from the request body instead of the auth token
+- Adding complexity before the simple design works end to end
+- Talking through the deep dives without letting the interviewer steer
 
-- **Total Duration**: 45-60 minutes
-- **Clarify Requirements**: 5-10 minutes
-- **Resource Estimation**: 5-10 minutes
-- **Core System Components**: 5-8 minutes
-- **High-Level Design**: 10-15 minutes
-- **Detailed Design**: 15-20 minutes
-- **Scalability & Reliability**: 10-15 minutes
-- **Trade-offs & Discussion**: 5-10 minutes
+## Reference materials
 
-### Best Practices
-
-1. **Start with Requirements** - Always clarify requirements first
-2. **Think Out Loud** - Explain your reasoning process
-3. **Ask Questions** - Don't assume, ask for clarification
-4. **Use Diagrams** - Visual representations help communication
-5. **Consider Trade-offs** - Discuss pros and cons of decisions
-6. **Be Practical** - Consider real-world constraints
-
-### Common Pitfalls to Avoid
-
-- Jumping into implementation without understanding requirements
-- Over-engineering the initial solution
-- Ignoring non-functional requirements
-- Not considering failure scenarios
-- Forgetting about scalability and performance
-- Not discussing trade-offs and alternatives
-
-## Example Applications
-
-This template can be adapted for various high level design problems:
-
-- **URL Shortening Service** (like TinyURL)
-- **Social Media Feed** (like Twitter)
-- **Chat System** (like WhatsApp)
-- **Video Streaming** (like Netflix)
-- **Ride-sharing Service** (like Uber)
-- **E-commerce Platform** (like Amazon)
-- **Search Engine** (like Google)
-- **File Storage System** (like Dropbox)
-
-Each system will have different emphasis on various sections, but this template provides a practical framework that aligns with typical interview expectations.
-
-## Resources
-
-- <https://www.youtube.com/watch?v=FkLAEAcQXcc&t=2s>
-<https://www.hellointerview.com/learn/system-design/in-a-hurry/delivery?ref=youtube_learn-system-design-in-a-hurry-delivery&utm_source=youtube&utm_medium=social&utm_campaign=learn-system-design-in-a-hurry-delivery>
+- [Hello Interview - Delivery Framework](https://www.hellointerview.com/learn/system-design/in-a-hurry/delivery)
+- [Video walkthrough (YouTube)](https://www.youtube.com/watch?v=FkLAEAcQXcc)
