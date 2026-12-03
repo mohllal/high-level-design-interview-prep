@@ -305,7 +305,7 @@ The standard fixes are a third region holding a witness or voting-only member (c
 
 1. **Detect.** Health checks, error-budget burn, or a declared incident. Guard against flapping: a spurious regional failover is far more expensive than a spurious node failover.
 2. **Stop routing.** Pull the failed region out of the global load balancer or DNS first, so nothing new lands on it.
-3. **Choose a successor.** Promote the replica with the most complete log. Promoting a far-behind replica because it is the only one left is a deliberate data-loss decision. It is the general form of what Kafka calls [unclean leader election](../08-deep-dives/01-kafka.md), and it should be an explicit, logged choice rather than a default.
+3. **Choose a successor.** Promote the replica with the most complete log. Promoting a far-behind replica because it is the only one left is a deliberate data-loss decision. It is the general form of what Kafka calls [unclean leader election](../08-deep-dives/05-kafka.md), and it should be an explicit, logged choice rather than a default.
 4. **Fence the old primary.** Verify no stale writer can still commit. This is the step that gets skipped and the one that causes split-brain.
 5. **Reconcile.** After recovery, replicas that were ahead of the new primary on an abandoned fork must rewind or be rebuilt, and whatever was lost inside the RPO window has to be reported, not quietly dropped.
 6. **Fail back deliberately.** Failback is a second planned failover, not an automatic snap-back. Verify replication has caught up first.

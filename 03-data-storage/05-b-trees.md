@@ -12,7 +12,7 @@ related:
   - 03-data-storage/04-database-indexes.md
   - 03-data-storage/07-lsm-trees.md
   - 03-data-storage/01-relational-databases.md
-  - 08-deep-dives/02-postgres.md
+  - 08-deep-dives/01-postgres.md
 ---
 
 # B-trees
@@ -170,7 +170,7 @@ A B+tree leaf has to point at the row somehow, and engines answer this in two wa
 - **Clustered (InnoDB, SQLite, SQL Server clustered indexes)**: The table **is** a B+tree keyed by the primary key, and the leaves hold the full rows. A primary-key lookup ends at the row. Secondary indexes store the primary key and need a second descent to fetch the row
 - **Heap (Postgres)**: Rows live in an unordered heap file, and every index, including the primary key, is a separate B+tree whose leaves point at a physical row location. Every index is equal, but a row that moves must update every index
 
-The details and trade-offs are in [database indexes](./04-database-indexes.md#clustered-vs-secondary-indexes) and in the [Postgres deep dive](../08-deep-dives/02-postgres.md).
+The details and trade-offs are in [database indexes](./04-database-indexes.md#clustered-vs-secondary-indexes) and in the [Postgres deep dive](../08-deep-dives/01-postgres.md).
 
 ## B-tree vs LSM tree
 

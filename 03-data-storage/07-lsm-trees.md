@@ -11,7 +11,7 @@ related:
   - 03-data-storage/04-database-indexes.md
   - 03-data-storage/06-bloom-filters.md
   - 03-data-storage/08-wide-column-databases.md
-  - 08-deep-dives/04-cassandra.md
+  - 08-deep-dives/03-cassandra.md
 ---
 
 # LSM trees in databases

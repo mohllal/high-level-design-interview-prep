@@ -210,7 +210,7 @@ The model is sound. The classic implementation is expensive, and the API is narr
 - **Spark**: Models a job as a DAG of transformations rather than a fixed two stages, keeps intermediate results in memory, and recovers lost partitions by recomputing them from recorded lineage instead of by replicating them. Same fault-tolerance guarantee, far less I/O
 - **Flink**: Treats streaming as the primary case and batch as a bounded stream, with event-time windows and watermarks for out-of-order data
 - **SQL engines and cloud warehouses**: Trino, BigQuery, Snowflake, and Spark SQL took over the analytics workload behind a query planner, so users express intent and the engine picks the join strategy and partitioning. See [data warehouses and OLAP](./06-data-warehouses-and-olap.md)
-- **Stream-first architectures**: Where the old answer was a nightly batch job over yesterday's logs, the modern answer is often a durable log such as [Kafka](../08-deep-dives/01-kafka.md) with continuous consumers, turning a periodic recompute into an incremental update
+- **Stream-first architectures**: Where the old answer was a nightly batch job over yesterday's logs, the modern answer is often a durable log such as [Kafka](../08-deep-dives/05-kafka.md) with continuous consumers, turning a periodic recompute into an incremental update
 
 Google itself moved its indexing pipeline off MapReduce onto incremental and dataflow-style systems, and Hadoop MapReduce is now legacy code in most places that still run Hadoop at all.
 

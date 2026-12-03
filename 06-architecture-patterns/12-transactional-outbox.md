@@ -222,7 +222,7 @@ Events are published in outbox row order within one relay batch, but that is a w
 
 What survives, and is usually all that is needed, is **per-aggregate ordering**: publish with `aggregate_id` as the message key so all events for one order land on one partition in insertion order, and make sure a failed row for an aggregate blocks later rows for that same aggregate rather than being skipped. Consumers that need to detect gaps can use the `version` column as a per-aggregate sequence number.
 
-If total ordering genuinely matters, run a single relay instance (elected, not merely deployed once) and accept the throughput ceiling. See [Kafka architecture](../08-deep-dives/01-kafka.md) for how partition keys and ordering interact on the broker side.
+If total ordering genuinely matters, run a single relay instance (elected, not merely deployed once) and accept the throughput ceiling. See [Kafka architecture](../08-deep-dives/05-kafka.md) for how partition keys and ordering interact on the broker side.
 
 ## Retention and table maintenance
 
@@ -230,7 +230,7 @@ The outbox is a queue that lives in your OLTP database, so it must not grow fore
 
 - **Delete or archive `PROCESSED` rows** on a schedule. Hours to days of retention is typical, enough to debug an incident and no more
 - **Prefer deleting in batches** over one large `DELETE`, which holds locks and bloats the table
-- **Watch for bloat**, especially in PostgreSQL, where every update to a row (marking it processed) writes a new tuple version and the dead versions must be vacuumed. A high-churn outbox table is a classic autovacuum hot spot. See [PostgreSQL internals](../08-deep-dives/02-postgres.md#vacuum)
+- **Watch for bloat**, especially in PostgreSQL, where every update to a row (marking it processed) writes a new tuple version and the dead versions must be vacuumed. A high-churn outbox table is a classic autovacuum hot spot. See [PostgreSQL internals](../08-deep-dives/01-postgres.md#vacuum)
 - **Alert on the age of the oldest `PENDING` row.** It is the single best health metric for the pattern: it rises the moment the relay or the broker stops working, long before anyone notices missing events downstream
 
 ## Alternative: change data capture
@@ -264,7 +264,7 @@ The ordering note is the same trade the polling relay makes, in a different plac
 
 CDC works because the replication log is a durable, ordered record of committed changes: the same log the database already ships to its replicas ([database replication](../04-distributed-systems/02-database-replication.md)).
 
-In PostgreSQL that is the WAL read through logical decoding on a replication slot ([PostgreSQL internals](../08-deep-dives/02-postgres.md#wal)). In MySQL it is the row-format binlog.
+In PostgreSQL that is the WAL read through logical decoding on a replication slot ([PostgreSQL internals](../08-deep-dives/01-postgres.md#wal)). In MySQL it is the row-format binlog.
 
 Debezium is the common off-the-shelf implementation, and its outbox event router exists specifically for this pattern.
 

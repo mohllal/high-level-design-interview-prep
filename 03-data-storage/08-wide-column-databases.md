@@ -10,8 +10,8 @@ related:
   - 03-data-storage/02-non-relational-databases.md
   - 03-data-storage/07-lsm-trees.md
   - 04-distributed-systems/03-database-partitioning.md
-  - 08-deep-dives/04-cassandra.md
-  - 08-deep-dives/03-dynamodb.md
+  - 08-deep-dives/03-cassandra.md
+  - 08-deep-dives/02-dynamodb.md
 ---
 
 # Wide-column databases
@@ -89,7 +89,7 @@ Wide-column databases sit on a **Log-Structured Merge-Tree (LSM tree)**, and tha
 - **Tombstones**: A delete writes a marker instead of removing data. Tombstones are purged only by compaction after a grace period, so delete-heavy tables pay for it in read latency until then
 - **Compaction is the background tax**: Reads must merge the memtable and every SSTable that may hold the key, and compaction keeps that number bounded
 
-The write path, read path, bloom filters, and the compaction strategies (size-tiered, leveled, time-window) are covered in [LSM trees in databases](./07-lsm-trees.md). For how one real system puts this together with replication and tunable consistency, see [Cassandra internals](../08-deep-dives/04-cassandra.md).
+The write path, read path, bloom filters, and the compaction strategies (size-tiered, leveled, time-window) are covered in [LSM trees in databases](./07-lsm-trees.md). For how one real system puts this together with replication and tunable consistency, see [Cassandra internals](../08-deep-dives/03-cassandra.md).
 
 ## The data modeling discipline
 
@@ -213,7 +213,7 @@ Wide-column databases are the wrong choice when:
 
 Bigtable is the original. Google published the paper in 2006 and it became the reference architecture. HBase is the open-source reimplementation on top of HDFS. Cassandra borrowed the data model from Bigtable and the partitioning and replication model from Amazon Dynamo, then removed the master by making all nodes equal.
 
-For a deep walk through Cassandra's internals (compaction strategies, tunable consistency levels, gossip, and lightweight transactions), see [Cassandra internals](../08-deep-dives/04-cassandra.md).
+For a deep walk through Cassandra's internals (compaction strategies, tunable consistency levels, gossip, and lightweight transactions), see [Cassandra internals](../08-deep-dives/03-cassandra.md).
 
 ## Interview talking points
 

@@ -276,7 +276,7 @@ An event store is not a message broker. Appending an event makes it durable insi
 The reliable options are the same ones any service has:
 
 - Treat the event store's own stream as the outbox and have a relay publish from it, tracking a checkpoint. This is the [Transactional Outbox](./12-transactional-outbox.md) with the outbox table already built in.
-- Use a log-structured broker as the transport for the published stream, so downstream consumers get retention, replay, and per-key ordering for free. See [Kafka Architecture](../08-deep-dives/01-kafka.md).
+- Use a log-structured broker as the transport for the published stream, so downstream consumers get retention, replay, and per-key ordering for free. See [Kafka Architecture](../08-deep-dives/05-kafka.md).
 
 In both cases delivery is at-least-once, so external consumers need to be idempotent exactly as they would for any other event feed. See [messaging patterns](../05-messaging-and-processing/01-messaging-patterns.md).
 

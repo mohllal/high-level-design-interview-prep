@@ -361,7 +361,7 @@ graph TB
 - **Data plane**: The sidecars. They carry every byte of application traffic, and their performance and stability are what users experience.
 - **Control plane**: One logical service that knows the topology, computes the configuration each sidecar needs, issues workload certificates, and pushes updates. It is nowhere near the request path.
 
-This is the same split [Kafka uses between its controller and its brokers](../08-deep-dives/01-kafka.md#control-plane-vs-data-plane), and the reasoning is identical: put the small, consistency-critical state behind a strongly consistent mechanism, and keep the high-volume path free of coordination. The practical consequence is the same too.
+This is the same split [Kafka uses between its controller and its brokers](../08-deep-dives/05-kafka.md#control-plane-vs-data-plane), and the reasoning is identical: put the small, consistency-critical state behind a strongly consistent mechanism, and keep the high-volume path free of coordination. The practical consequence is the same too.
 
 A control plane outage does not stop traffic, because the sidecars keep running their last-known-good configuration. It stops *changes*, so new instances may not get configuration and certificates cannot be rotated. That is a degraded state with a deadline attached, not an immediate outage.
 

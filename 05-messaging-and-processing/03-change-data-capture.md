@@ -11,7 +11,7 @@ concepts:
 related:
   - 06-architecture-patterns/12-transactional-outbox.md
   - 04-distributed-systems/02-database-replication.md
-  - 08-deep-dives/01-kafka.md
+  - 08-deep-dives/05-kafka.md
   - 05-messaging-and-processing/01-messaging-patterns.md
 ---
 
@@ -77,7 +77,7 @@ Every durable database already maintains an ordered, committed record of changes
 | Oracle          | Redo log                                         | LogMiner or XStream                                                            |
 | SQL Server      | Change tables populated from the transaction log | Query the CDC capture tables                                                   |
 
-The mechanism these logs exist for is described in [database replication](../04-distributed-systems/02-database-replication.md#how-the-bytes-move), and the PostgreSQL specifics (LSNs, write-ahead ordering, why the log is the source of truth and the data files a materialized cache of it) are in [PostgreSQL internals](../08-deep-dives/02-postgres.md#wal).
+The mechanism these logs exist for is described in [database replication](../04-distributed-systems/02-database-replication.md#how-the-bytes-move), and the PostgreSQL specifics (LSNs, write-ahead ordering, why the log is the source of truth and the data files a materialized cache of it) are in [PostgreSQL internals](../08-deep-dives/01-postgres.md#wal).
 
 The consequence is worth stating explicitly, because it is the reason CDC is trustworthy at all:
 
@@ -167,12 +167,12 @@ graph LR
 ```
 
 - **Source connector**: Attaches to the database's log and converts each change into an event. Debezium is the dominant open-source implementation, running as a Kafka Connect plugin (or embedded as a library, or standalone through Debezium Server).
-- **Distribution layer**: Almost always Kafka, because CDC needs exactly what a log-structured broker provides: durable retention, replay from an arbitrary offset, per-key ordering, and consumers that own their cursors. See [Kafka architecture](../08-deep-dives/01-kafka.md#consumers-own-the-cursor). One topic per source table is the default layout, keyed by primary key.
+- **Distribution layer**: Almost always Kafka, because CDC needs exactly what a log-structured broker provides: durable retention, replay from an arbitrary offset, per-key ordering, and consumers that own their cursors. See [Kafka architecture](../08-deep-dives/05-kafka.md#consumers-own-the-cursor). One topic per source table is the default layout, keyed by primary key.
 - **Sink connectors and consumers**: Apply the changes downstream. Some are off-the-shelf connectors (Elasticsearch, JDBC, S3, Snowflake), and some are ordinary application consumers that interpret the changes themselves.
 
 Two properties fall out of that arrangement and are worth naming in an interview:
 
-- **Log compaction makes a topic a snapshot.** A compacted topic keyed by primary key retains the latest value for every key, so a brand-new consumer can rebuild full current state by reading the topic from the beginning rather than re-snapshotting the source database. See [retention and compaction](../08-deep-dives/01-kafka.md#retention-and-compaction).
+- **Log compaction makes a topic a snapshot.** A compacted topic keyed by primary key retains the latest value for every key, so a brand-new consumer can rebuild full current state by reading the topic from the beginning rather than re-snapshotting the source database. See [retention and compaction](../08-deep-dives/05-kafka.md#retention-and-compaction).
 - **Deletes need tombstones.** With compaction on, a delete must be followed by a null-valued record for that key, or the deleted row lives forever in the compacted view. Debezium's `tombstones.on.delete` does this.
 
 ### A source connector configuration
@@ -373,7 +373,7 @@ A PostgreSQL replication slot guarantees the primary will keep every WAL segment
 A connector that is stopped, crash-looping, or simply forgotten leaves its slot in place, and the primary keeps WAL forever:
 
 1. WAL accumulates in `pg_wal` and the primary's disk fills.
-2. The slot's `xmin` also holds back the vacuum horizon, so dead tuples cannot be reclaimed and tables bloat while this is happening. See [VACUUM](../08-deep-dives/02-postgres.md#vacuum), where an abandoned replication slot is listed as one of the three things that stall cleanup database-wide.
+2. The slot's `xmin` also holds back the vacuum horizon, so dead tuples cannot be reclaimed and tables bloat while this is happening. See [VACUUM](../08-deep-dives/01-postgres.md#vacuum), where an abandoned replication slot is listed as one of the three things that stall cleanup database-wide.
 3. When the disk fills, the primary stops accepting writes. The application outage is caused by a pipeline nobody was watching.
 
 This is the same warning [database replication](../04-distributed-systems/02-database-replication.md#how-the-bytes-move) gives about a dead replica holding a slot open, and the same retention hazard [multi-region replication](../04-distributed-systems/04-multi-region-replication.md#operating-multi-region) raises for cross-region followers. CDC just makes it likelier, because a connector is easier to forget than a database server.

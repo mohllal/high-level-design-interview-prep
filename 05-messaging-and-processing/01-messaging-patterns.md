@@ -13,7 +13,7 @@ related:
   - 05-messaging-and-processing/02-event-driven-architecture.md
   - 01-communication/05-communication-patterns.md
   - 06-architecture-patterns/12-transactional-outbox.md
-  - 08-deep-dives/01-kafka.md
+  - 08-deep-dives/05-kafka.md
 ---
 
 # Messaging patterns
@@ -395,7 +395,7 @@ Use a **queue** when a unit of work should be processed once by one worker. Use 
 
 The shapes compose naturally: a topic fans out to per-consumer queues (SNS to SQS), each of which is then a normal work queue.
 
-For why a stream looks like a partitioned commit log, and which of those decisions transfer to other systems, see [Kafka Architecture](../08-deep-dives/01-kafka.md).
+For why a stream looks like a partitioned commit log, and which of those decisions transfer to other systems, see [Kafka Architecture](../08-deep-dives/05-kafka.md).
 
 ### Retention and replay
 

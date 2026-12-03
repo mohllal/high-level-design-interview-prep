@@ -12,7 +12,7 @@ related:
   - 03-data-storage/03-sql-vs-nosql.md
   - 03-data-storage/04-database-indexes.md
   - 04-distributed-systems/09-concurrency-control.md
-  - 08-deep-dives/02-postgres.md
+  - 08-deep-dives/01-postgres.md
 ---
 
 # Relational databases

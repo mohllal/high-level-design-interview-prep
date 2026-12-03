@@ -217,7 +217,7 @@ The fix is not a better clock. It is a **fencing token**: a number that increase
 ## Where ordering shows up in designs
 
 - **Multi-leader and multi-region replication**: Concurrent writes to the same key in different regions are a fact of life. Decide between LWW (accepting loss), version vectors with siblings, or CRDTs. See [multi-region replication](./04-multi-region-replication.md)
-- **Event logs**: A log such as Kafka orders events by **offset within a partition**, assigned by the partition leader. That gives a total order without any clock, but only inside one partition. Events in different partitions have no defined order, which is why related events share a partition key. See [Kafka](../08-deep-dives/01-kafka.md)
+- **Event logs**: A log such as Kafka orders events by **offset within a partition**, assigned by the partition leader. That gives a total order without any clock, but only inside one partition. Events in different partitions have no defined order, which is why related events share a partition key. See [Kafka](../08-deep-dives/05-kafka.md)
 - **Time-ordered IDs**: Snowflake-style IDs and UUIDv7 put a timestamp in the high bits, so IDs sort roughly by creation time. "Roughly" is the important word: across machines they are only as ordered as the clocks are, and a generator must handle its clock moving backwards. See [unique ID generation](./08-unique-id-generation.md)
 - **Snapshots and "as of" reads**: Reading a consistent snapshot across shards needs timestamps that respect causality, which is what HLCs and TrueTime provide
 

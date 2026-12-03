@@ -13,7 +13,7 @@ related:
   - 03-data-storage/01-relational-databases.md
   - 03-data-storage/02-non-relational-databases.md
   - 03-data-storage/07-lsm-trees.md
-  - 08-deep-dives/02-postgres.md
+  - 08-deep-dives/01-postgres.md
 ---
 
 # Database indexes

@@ -12,7 +12,7 @@ related:
   - 05-messaging-and-processing/01-messaging-patterns.md
   - 05-messaging-and-processing/04-batch-processing.md
   - 05-messaging-and-processing/03-change-data-capture.md
-  - 08-deep-dives/01-kafka.md
+  - 08-deep-dives/05-kafka.md
 ---
 
 # Stream processing
@@ -256,7 +256,7 @@ Design points to say out loud:
 A stream job's output is only useful if something can read it at the right speed.
 
 - **A key-value store or cache** (Redis, DynamoDB): Low-latency lookups of current values, such as a user's fraud score or a trending list
-- **Another topic**: When the result feeds further stream jobs or services. Kafka is the usual source and sink, see the [Kafka deep dive](../08-deep-dives/01-kafka.md)
+- **Another topic**: When the result feeds further stream jobs or services. Kafka is the usual source and sink, see the [Kafka deep dive](../08-deep-dives/05-kafka.md)
 - **A search index**: Keeping search results fresh from a change stream
 - **An OLAP store** (ClickHouse, Druid, Pinot, a warehouse): When users slice the results by many dimensions. See [data warehouses and OLAP](./06-data-warehouses-and-olap.md)
 

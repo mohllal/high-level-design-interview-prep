@@ -13,7 +13,7 @@ related:
   - 04-distributed-systems/02-database-replication.md
   - 04-distributed-systems/10-leader-election.md
   - 02-scalability-and-reliability/10-resilience.md
-  - 08-deep-dives/02-postgres.md
+  - 08-deep-dives/01-postgres.md
 ---
 
 # Concurrency control
@@ -245,7 +245,7 @@ Isolation levels then fall out of *when* the snapshot is taken:
 - **Read committed**: A fresh snapshot at the start of every statement, so each statement sees the latest committed data, which is exactly why reads are not repeatable
 - **Repeatable read / snapshot isolation**: One snapshot for the whole transaction, so every read sees the same consistent state, but two transactions reading two snapshots can still write different rows and produce write skew
 
-What MVCC costs is **version cleanup**. Old versions have to be kept as long as any open snapshot might need them, so a single long-running or idle-in-transaction session holds back cleanup for the whole database: table bloat and vacuum pressure in PostgreSQL, undo log growth in InnoDB. "Keep transactions short" is a storage argument as much as a locking one. See [PostgreSQL internals](../08-deep-dives/02-postgres.md).
+What MVCC costs is **version cleanup**. Old versions have to be kept as long as any open snapshot might need them, so a single long-running or idle-in-transaction session holds back cleanup for the whole database: table bloat and vacuum pressure in PostgreSQL, undo log growth in InnoDB. "Keep transactions short" is a storage argument as much as a locking one. See [PostgreSQL internals](../08-deep-dives/01-postgres.md).
 
 #### Deadlocks in the database
 

@@ -206,7 +206,7 @@ class ConsistentHash:
         return self.ring[self.sorted_keys[idx]]
 ```
 
-Consistent hashing is what backs partitioning in Amazon DynamoDB and Apache Cassandra, and it is the standard way to shard a Memcached or Redis cache tier.
+Consistent hashing backs partitioning in Apache Cassandra and in Amazon's original Dynamo design, and it is the standard way to shard a Memcached cache tier. DynamoDB, despite the name, splits hashed key ranges into partitions tracked by a metadata service, which moves data in a similar way but is not a ring.
 
 ### Rendezvous hashing (HRW)
 

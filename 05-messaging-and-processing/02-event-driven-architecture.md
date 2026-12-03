@@ -21,7 +21,7 @@ Services stay loosely coupled by reacting to state changes, which is what makes 
 
 This document covers the architectural style: what an event is, the three shapes an event can take, how flows are coordinated, and the failure modes the style introduces.
 
-The transport mechanics underneath it (topics, subscriptions, delivery semantics, dead-letter handling) are covered in [Messaging Patterns](./01-messaging-patterns.md), and [Kafka Architecture](../08-deep-dives/01-kafka.md) is the concrete implementation to reason about when you need a real broker.
+The transport mechanics underneath it (topics, subscriptions, delivery semantics, dead-letter handling) are covered in [Messaging Patterns](./01-messaging-patterns.md), and [Kafka Architecture](../08-deep-dives/05-kafka.md) is the concrete implementation to reason about when you need a real broker.
 
 ## Core concept
 
@@ -302,7 +302,7 @@ graph TD
     CONSUMER2 --> TOPIC3
 ```
 
-The architectural decisions this forces (topic granularity, push versus pull, retention and replay, competing consumers versus fan-out) are broker-level concerns covered in [Messaging Patterns](./01-messaging-patterns.md). [Kafka Architecture](../08-deep-dives/01-kafka.md) shows how a partitioned commit log implements retention, replay, and per-partition ordering in practice.
+The architectural decisions this forces (topic granularity, push versus pull, retention and replay, competing consumers versus fan-out) are broker-level concerns covered in [Messaging Patterns](./01-messaging-patterns.md). [Kafka Architecture](../08-deep-dives/05-kafka.md) shows how a partitioned commit log implements retention, replay, and per-partition ordering in practice.
 
 One decision does belong here, because it is an application-design question rather than a broker one: **how the event gets published in the first place**. Writing to the database and then publishing to the broker is a dual write, and it will eventually leave one of the two done and the other not.
 
