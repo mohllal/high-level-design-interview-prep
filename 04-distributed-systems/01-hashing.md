@@ -1,26 +1,23 @@
 ---
 title: "Hashing"
 concepts:
-  - cryptographic-hashing
-  - non-cryptographic-hashing
-  - hash-distribution
+  - cryptographic-vs-non-cryptographic-hashing
   - modulo-hashing
   - consistent-hashing
   - virtual-nodes
   - rendezvous-hashing
 related:
-  - 02-scalability-and-reliability/05-caching.md
-  - 02-scalability-and-reliability/07-load-balancing.md
-  - 03-data-storage/07-bloom-filters.md
-  - 03-data-storage/08-checksums.md
   - 04-distributed-systems/03-database-partitioning.md
+  - 02-scalability-and-reliability/03-caching.md
+  - 02-scalability-and-reliability/05-load-balancing.md
+  - 01-communication/08-peer-to-peer-networks.md
 ---
 
 # Hashing
 
 Hashing maps input data of any size to a fixed-size value using a deterministic function.
 
-In distributed systems it is the default answer to "which node owns this key?" — for cache shards, load balancers, and database partitions.
+In distributed systems it is the default answer to "which node owns this key?", for cache shards, load balancers, and database partitions.
 
 This note covers what makes a hash function good, the two families of hash functions, and the distribution schemes that survive nodes joining and leaving.
 
@@ -40,10 +37,10 @@ The same primitive shows up in three different roles, and mixing them up is a co
 | Job              | Question it answers                           | Typical functions                       | Covered in                                              |
 | ---------------- | --------------------------------------------- | --------------------------------------- | ------------------------------------------------------- |
 | **Distribution** | Which node or bucket owns key `K`?            | MurmurHash, xxHash, CityHash            | This note                                               |
-| **Membership**   | Could key `K` exist at all?                   | Several cheap hashes over one bit array | [Bloom Filters](../03-data-storage/07-bloom-filters.md) |
-| **Integrity**    | Did these bytes change in transit or at rest? | CRC32, SHA-256, HMAC                    | [Checksums](../03-data-storage/08-checksums.md)         |
+| **Membership**   | Could key `K` exist at all?                   | Several cheap hashes over one bit array | [Bloom Filters](../03-data-storage/06-bloom-filters.md) |
+| **Integrity**    | Did these bytes change in transit or at rest? | CRC32, SHA-256, HMAC                    | [Checksums](../03-data-storage/10-checksums.md)         |
 
-Distribution wants speed and uniformity. Integrity wants collision resistance, and — if an attacker is in the threat model — a key. Membership trades a controlled error rate for memory. Picking a function only makes sense once you know which job you are doing.
+Distribution wants speed and uniformity. Integrity wants collision resistance, and a key if an attacker is in the threat model. Membership trades a controlled error rate for memory. Picking a function only makes sense once you know which job you are doing.
 
 ## Cryptographic hash functions
 
@@ -132,7 +129,7 @@ hash space 0 .. 2^32-1, wrapping around at the end
       N1          N2            N3       (first node clockwise)
 ```
 
-When `N2` leaves the ring, only the keys between `N1` and `N2` move — they now walk clockwise to `N3`. Every other key keeps its owner. Adding a node is the mirror image: it claims one arc from its clockwise neighbor and nothing else changes.
+When `N2` leaves the ring, only the keys between `N1` and `N2` move. They now walk clockwise to `N3`. Every other key keeps its owner. Adding a node is the mirror image: it claims one arc from its clockwise neighbor and nothing else changes.
 
 **Benefits:**
 
@@ -151,9 +148,30 @@ graph TD
     A --> D[Virtual Node A3<br/>Position: 250]
 ```
 
+The same idea on the ring, and what happens when a fourth server `D` joins:
+
+```plaintext
+3 servers, 3 virtual nodes each, positions on a ring of 0 .. 359
+
+   A1   B1      C1   A2     B2   C2      A3   B3     C3
+  ---|----|-------|----|-------|----|-------|----|------|---  (wraps to A1)
+   20   60     100  140    180  220     260  300    340
+
+server D joins with D1 at 40, D2 at 120, D3 at 320
+
+   A1  D1  B1      C1  D2  A2     B2   C2      A3   B3  D3  C3
+  ---|---|---|-------|---|---|-------|----|-------|----|---|--|---
+   20  40  60     100 120 140    180  220     260  300 320 340
+
+keys in (20, 40]   moved from B1 to D1   (server B gives up a slice)
+keys in (100, 120] moved from A2 to D2   (server A gives up a slice)
+keys in (300, 320] moved from C3 to D3   (server C gives up a slice)
+every other key keeps its owner, and D's share came from all three servers, not one neighbor
+```
+
 Each physical node now owns many small arcs scattered around the ring, so arc sizes average out and a departing node's load is spread across all remaining nodes rather than one. Virtual nodes also make heterogeneous hardware easy: give a machine with twice the memory twice the ring positions.
 
-**Example implementation** (a handful of virtual nodes for readability — production systems use 100-200 per physical node):
+**Example implementation** (a handful of virtual nodes for readability, while production systems use 100-200 per physical node):
 
 ```python
 import bisect
@@ -274,9 +292,9 @@ Removing a node only changes the winner for keys where that node was ranked firs
 
 ## Interview talking points
 
-- Say which job you are hashing for — distribution, membership, or integrity — before naming an algorithm.
+- Say which job you are hashing for (distribution, membership, or integrity) before naming an algorithm.
 - Reach for consistent hashing the moment nodes can join or leave, and mention virtual nodes in the same breath.
-- Be explicit that hashing fixes *uniform* key distribution, not *hot* keys; those need replication or a separate hot-key path.
+- Be explicit that hashing fixes *uniform* key distribution, not *hot* keys. Those need replication or a separate hot-key path.
 - Know the cost of a resharding event: with modulo hashing it is a full migration, with consistent hashing it is one arc.
 
 ## Reference materials

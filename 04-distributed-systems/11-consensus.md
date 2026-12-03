@@ -2,24 +2,21 @@
 title: "Consensus"
 concepts:
   - majority-quorum
-  - read-write-quorum
-  - paxos
-  - raft
-  - zab
+  - read-write-quorums
   - log-replication
   - state-machine-replication
-  - fault-tolerance
+  - paxos
+  - raft
 related:
-  - 04-distributed-systems/07-leader-election.md
+  - 04-distributed-systems/10-leader-election.md
   - 04-distributed-systems/02-database-replication.md
-  - 04-distributed-systems/05-cap-and-pacelc-theorems.md
-  - 04-distributed-systems/06-concurrency-control.md
-  - 02-scalability-and-reliability/02-availability.md
+  - 04-distributed-systems/05-consistency-models.md
+  - 04-distributed-systems/06-cap-and-pacelc.md
 ---
 
 # Consensus
 
-Consensus is how a set of nodes agrees on a single value — and, applied repeatedly, on an ordered log of values — even though nodes crash and messages are delayed, reordered, or lost.
+Consensus is how a set of nodes agrees on a single value (and, applied repeatedly, on an ordered log of values) even though nodes crash and messages are delayed, reordered, or lost.
 
 It is the foundation under anything that has to be authoritative: cluster membership, configuration, distributed locks, transaction logs, and the metadata layer of most distributed databases. When a system needs one answer that everybody believes, consensus is what produces it.
 
@@ -29,7 +26,7 @@ A consensus protocol is judged on three properties:
 - **Liveness**: The cluster keeps making progress as long as a majority of nodes are up and can talk to each other.
 - **Fault tolerance**: Nodes may crash, restart, and lose in-flight messages without breaking either property.
 
-Safety is non-negotiable; liveness is conditional. That asymmetry is the whole design philosophy — a consensus system would rather stop accepting writes than commit two conflicting ones.
+Safety is non-negotiable, while liveness is conditional. That asymmetry is the whole design philosophy. A consensus system would rather stop accepting writes than commit two conflicting ones.
 
 ## Why consensus is needed
 
@@ -38,14 +35,14 @@ Without it, replicas diverge. Two clients write different values concurrently, a
 Consensus gives you three things that plain replication does not:
 
 - **A single source of truth for cluster state**: Who is the leader, which nodes are members, which shard owns which key range.
-- **A total order over operations**: Every replica applies the same commands in the same sequence, so they end in the same state — this is **state machine replication**.
+- **A total order over operations**: Every replica applies the same commands in the same sequence, so they end in the same state. This is **state machine replication**.
 - **Failover without losing committed history**: A new leader is guaranteed to already hold every entry that was acknowledged as committed.
 
 ### What consensus cannot do
 
 Consensus cannot make an asynchronous network agree in bounded time. The **FLP impossibility** result says no deterministic protocol can guarantee both safety and liveness in a fully asynchronous system where even one node may crash, because a crashed node and an infinitely slow one are indistinguishable.
 
-Every real protocol works around this the same way: it uses timeouts as an imperfect failure detector, keeps safety unconditional, and accepts that liveness only holds when the network eventually behaves. A pathologically flaky network can keep a Raft cluster electing and re-electing forever without ever committing anything — and it will still never commit two conflicting entries.
+Every real protocol works around this the same way: it uses timeouts as an imperfect failure detector, keeps safety unconditional, and accepts that liveness only holds when the network eventually behaves. A pathologically flaky network can keep a Raft cluster electing and re-electing forever without ever committing anything, and it will still never commit two conflicting entries.
 
 Consensus also assumes nodes are **crash-faulty, not malicious**. Paxos, Raft, and Zab all trust the messages they receive. Tolerating nodes that lie requires Byzantine fault tolerance, which needs `3f + 1` nodes to survive `f` faulty ones instead of `2f + 1`, and is normally only worth it across trust boundaries such as blockchains.
 
@@ -76,7 +73,7 @@ Majority is not an arbitrary threshold. It is the smallest size with the propert
 
 Going from 3 to 4 nodes raises the quorum size without improving fault tolerance: the fourth node adds a machine that can fail and a machine whose vote you may now need, and cancels itself out. The same holds from 5 to 6.
 
-So clusters are sized odd — 3, 5, or 7. Beyond 7, every write waits on more acknowledgements while fault tolerance grows slowly, which is why large systems shard across many small consensus groups rather than running one big one.
+So clusters are sized odd: 3, 5, or 7. Beyond 7, every write waits on more acknowledgements while fault tolerance grows slowly, which is why large systems shard across many small consensus groups rather than running one big one.
 
 ### Read and write quorums (`R + W > N`)
 
@@ -87,10 +84,10 @@ Leaderless replication in the Dynamo style also uses quorums, but tunable ones. 
 
 **Example (`N = 5`):**
 
-- **Overlapping**: `R = 2`, `W = 4` — `2 + 4 = 6 > 5`, so any read touches a node that saw the write.
-- **Not overlapping**: `R = 2`, `W = 3` — `2 + 3 = 5`, so a read can hit two replicas that both missed the write.
+- **Overlapping**: `R = 2`, `W = 4`, and `2 + 4 = 6 > 5`, so any read touches a node that saw the write.
+- **Not overlapping**: `R = 2`, `W = 3`, and `2 + 3 = 5`, so a read can hit two replicas that both missed the write.
 
-This is the mechanism behind Cassandra's tunable consistency levels, described in [CAP and PACELC](./05-cap-and-pacelc-theorems.md).
+This is the mechanism behind Cassandra's tunable consistency levels, described in [CAP and PACELC](./06-cap-and-pacelc.md).
 
 #### Overlap alone is not enough
 
@@ -101,25 +98,25 @@ This is the mechanism behind Cassandra's tunable consistency levels, described i
 1. A client writes `X = "v2"` with version `102`.
 2. Nodes `A`, `B`, and `C` acknowledge, so the write quorum is met and the write succeeds.
 3. Propagation to the rest is still in flight: `D` and `E` still hold `(v1, 101)`.
-4. A reader queries `B`, `D`, `E` and gets mixed results — `B` returns `(v2, 102)`, `D` and `E` return `(v1, 101)`.
+4. A reader queries `B`, `D`, `E` and gets mixed results. `B` returns `(v2, 102)`, `D` and `E` return `(v1, 101)`.
 5. The reader compares versions, takes the highest (`102`), and returns `v2`.
 6. Read repair optionally pushes `(v2, 102)` back to `D` and `E`.
 
-**Key point**: Quorum overlap guarantees that *at least one* replica in the read set can expose the latest write. Version metadata — a timestamp, a Raft term and index, or a vector clock — is what lets the system pick it correctly.
+**Key point**: Quorum overlap guarantees that *at least one* replica in the read set can expose the latest write. Version metadata (a timestamp, a Raft term and index, or a [vector clock](./07-clocks-and-ordering.md)) is what lets the system pick it correctly.
 
 ### Quorum replication is not consensus
 
 This distinction matters and is easy to blur:
 
-| Aspect              | Majority quorum consensus                           | `R + W > N` quorum replication                             |
-| ------------------- | --------------------------------------------------- | ---------------------------------------------------------- |
-| Produces            | A totally ordered, committed log                    | A latest-value-per-key answer                              |
-| Concurrent writes   | Serialized by the leader into one order             | Both may succeed and must be reconciled afterwards         |
-| Conflict resolution | Impossible by construction — there are no conflicts | Required: last-write-wins, vector clocks, or merge (CRDTs) |
-| Typical guarantee   | Linearizable                                        | Strong-ish per key, not linearizable in general            |
-| Typical systems     | etcd, ZooKeeper, Consul, Spanner                    | Cassandra, Riak, DynamoDB                                  |
+| Aspect              | Majority quorum consensus                          | `R + W > N` quorum replication                             |
+| ------------------- | -------------------------------------------------- | ---------------------------------------------------------- |
+| Produces            | A totally ordered, committed log                   | A latest-value-per-key answer                              |
+| Concurrent writes   | Serialized by the leader into one order            | Both may succeed and must be reconciled afterwards         |
+| Conflict resolution | None by construction, since no conflicts can exist | Required: last-write-wins, vector clocks, or merge (CRDTs) |
+| Typical guarantee   | [Linearizable](./05-consistency-models.md)         | Strong-ish per key, not linearizable in general            |
+| Typical systems     | etcd, ZooKeeper, Consul, Spanner                   | Cassandra, Riak, DynamoDB                                  |
 
-Setting Cassandra to `QUORUM` reads and writes gets you overlap, which is much stronger than the default — but it still does not give you an agreed total order across keys, and it is not the same thing as running Raft.
+Setting Cassandra to `QUORUM` reads and writes gets you overlap, which is much stronger than the default. But it still does not give you an agreed total order across keys, and it is not the same thing as running Raft.
 
 ## How a consensus round works
 
@@ -127,10 +124,10 @@ Stripped of protocol detail, every leader-based consensus system does the same f
 
 1. The leader appends the proposed entry to its own log at the next position.
 2. The leader replicates the entry to followers and waits.
-3. Once a majority quorum (including the leader itself) has persisted it, the entry is **committed** — the point of no return, after which it will survive any tolerated failure.
+3. Once a majority quorum (including the leader itself) has persisted it, the entry is **committed**. That is the point of no return, after which it will survive any tolerated failure.
 4. Each node applies committed entries to its state machine in log order, so all replicas reach identical state.
 
-The word "committed" is doing a lot of work in step 3. Before it, the entry may vanish in a failover; after it, no future leader may drop or reorder it.
+The word "committed" is doing a lot of work in step 3. Before it, the entry may vanish in a failover. After it, no future leader may drop or reorder it.
 
 ## Main algorithm families
 
@@ -140,7 +137,7 @@ The word "committed" is doing a lot of work in step 3. Before it, the entry may 
 
 - The foundational family, with the strongest formal pedigree, and notoriously hard to translate into working code.
 - Split into roles: proposers suggest values, acceptors vote, learners observe the outcome.
-- Basic Paxos agrees on one value with two round trips. **Multi-Paxos** keeps a stable leader so the first round trip can be skipped for a whole run of entries — which is what production systems actually deploy.
+- Basic Paxos agrees on one value with two round trips. **Multi-Paxos** keeps a stable leader so the first round trip can be skipped for a whole run of entries, which is what production systems actually deploy.
 
 ```mermaid
 sequenceDiagram
@@ -170,7 +167,7 @@ sequenceDiagram
 2. `P1` sends `Prepare(10)` to A, B, and C.
 3. A and B reply `Promise(10)`, meaning they will ignore anything numbered below 10. Each includes any value it has already accepted.
 4. That is a quorum of promises, so `P1` sends `Accept(10, X)`.
-5. A and B accept — a quorum again — and `X` is chosen.
+5. A and B accept (a quorum again), and `X` is chosen.
 6. Learners are informed and apply `X`.
 
 **The safety rule**: If any promise came back carrying a previously accepted value, `P1` must propose *that* value instead of `X`. A proposer is not allowed to invent a new value once one might already have been chosen, and this single rule is what prevents two proposers from committing different values.
@@ -201,7 +198,7 @@ stateDiagram-v2
 
 Time is divided into **terms**, each with at most one leader. A term number attached to every message is how a node detects that it has fallen behind: any node seeing a higher term immediately steps down to follower.
 
-Raft's election is the majority-vote election described in [Leader election](./07-leader-election.md); the rest of this section covers what the leader does once it has won.
+Raft's election is the majority-vote election described in [Leader election](./10-leader-election.md). The rest of this section covers what the leader does once it has won.
 
 **Write path:**
 
@@ -217,17 +214,17 @@ sequenceDiagram
     L->>F1: AppendEntries(log)
     L->>F2: AppendEntries(log)
 
-    F1->>L: Success
-    F2->>L: Success
-
-    L->>L: Commit entry
+    F1->>L: Success (entry persisted)
+    Note over L,F1: Leader plus F1 is a majority of 3, so the entry is committed
+    L->>L: Advance commit index, apply to state machine
     L->>C: Response
-    L->>F1: Commit notification
-    L->>F2: Commit notification
+    F2->>L: Success (late, not needed for the commit)
+    L->>F1: Next AppendEntries carries the new commit index
+    L->>F2: Next AppendEntries carries the new commit index
 ```
 
 1. The client sends a write to the leader (followers redirect it there).
-2. The leader appends the entry to its local log — uncommitted for now.
+2. The leader appends the entry to its local log, uncommitted for now.
 3. The leader sends `AppendEntries` to all followers.
 4. Once a majority has persisted the entry, the leader marks it committed.
 5. The leader applies it to its state machine and answers the client.
@@ -248,18 +245,18 @@ Leader completeness is the one worth being able to explain: it is why a failover
 ### Zab and Viewstamped Replication
 
 - **Zab** (ZooKeeper Atomic Broadcast) is what ZooKeeper runs. It is leader-based like Raft and adds *primary order*: updates from a single leader are delivered in the order that leader issued them, which is what ZooKeeper needs to provide ordered, watchable state changes.
-- **Viewstamped Replication** predates Paxos in publication order and is structurally close to Raft — views correspond to terms, and a view change corresponds to an election.
+- **Viewstamped Replication** predates Paxos in publication order and is structurally close to Raft. Views correspond to terms, and a view change corresponds to an election.
 
 The takeaway is that the leader-based protocols have converged on the same shape: a term or view number, a majority quorum, an append-only log, and a rule that a new leader must inherit all committed entries.
 
 ## Consensus and CAP
 
-A consensus cluster is **CP** by construction, and **PC/EC** in [PACELC terms](./05-cap-and-pacelc-theorems.md):
+A consensus cluster is **CP** by construction, and **PC/EC** in [PACELC terms](./06-cap-and-pacelc.md):
 
 - **During a partition**, the side without a majority cannot commit anything and refuses writes. It has chosen consistency over availability. A 5-node cluster split 3/2 keeps serving on the 3-node side only.
 - **When the network is healthy**, every write still waits for a majority to acknowledge, paying a round trip it could have skipped. It has chosen consistency over latency.
 
-This is why consensus is used for the small, valuable slice of state — cluster metadata, locks, configuration, partition ownership — and not for the bulk data path. The usual architecture puts a consensus group in charge of deciding *who owns what*, and lets cheaper replication move the actual bytes.
+This is why consensus is used for the small, valuable slice of state (cluster metadata, locks, configuration, partition ownership), and not for the bulk data path. The usual architecture puts a consensus group in charge of deciding *who owns what*, and lets cheaper replication move the actual bytes.
 
 The cost is concentrated in geography. A single consensus group spanning three regions pays inter-region latency on every write, because a majority necessarily includes a remote node.
 
@@ -267,15 +264,15 @@ The cost is concentrated in geography. A single consensus group spanning three r
 
 **Pros:**
 
-- Strong consistency: a linearizable, totally ordered history.
+- Strong consistency: a [linearizable](./05-consistency-models.md), totally ordered history.
 - Failover that provably preserves every acknowledged write.
 - Predictable, well-understood behavior under crash failures.
 
 **Cons:**
 
 - Every write costs at least one majority round trip.
-- Writes stop entirely when a majority is unreachable — availability is traded away deliberately.
-- Write throughput does not improve by adding nodes; it usually gets slightly worse.
+- Writes stop entirely when a majority is unreachable. Availability is traded away deliberately.
+- Write throughput does not improve by adding nodes, and it usually gets slightly worse.
 - Operationally demanding across regions, and sensitive to disk fsync latency on the log.
 
 ## Consensus vs leader election
@@ -285,12 +282,12 @@ The cost is concentrated in geography. A single consensus group spanning three r
 
 Raft ships them together, but they are separable: safety in Raft comes from majority quorums and term numbers, not from the election being flawless. A stale leader that has lost the majority cannot commit anything, no matter how strongly it believes it is still in charge.
 
-See [Leader election](./07-leader-election.md) for the full boundary, including split-brain and fencing.
+See [Leader election](./10-leader-election.md) for the full boundary, including split-brain and fencing.
 
 ## Where consensus appears
 
 - **Coordination services**: ZooKeeper, etcd, and Consul exist to run consensus so other systems do not have to.
-- **Cluster metadata**: Membership, shard-to-node assignments, and leader records — Kafka's metadata quorum, and the control plane of most distributed databases.
+- **Cluster metadata**: Membership, shard-to-node assignments, and leader records, such as Kafka's metadata quorum, and the control plane of most distributed databases.
 - **Distributed SQL**: CockroachDB and TiDB run a Raft group per data range, so consensus scales by sharding.
 - **Locks and leases**: Any lock service that must never hand the same lock to two holders.
 - **Orchestration control planes**: Kubernetes stores all cluster state in etcd.
@@ -300,17 +297,17 @@ See [Leader election](./07-leader-election.md) for the full boundary, including 
 - **Keep clusters odd and small**: 3 or 5 members. Scale by running many consensus groups, not one large one.
 - **Keep members close**: Put voting members in the same region, and use non-voting learners or observers for remote read replicas so they do not enter the quorum path.
 - **Treat quorum loss as a write outage**: Alert on it, and know in advance whether the runbook is "wait" or "recover from a snapshot with data loss".
-- **Route reads deliberately**: Reading from the leader's memory is not automatically linearizable, because the leader may already have been replaced. Protocols use a leader lease or a quorum check (Raft's `ReadIndex`) to make reads safe; reading from any follower gives stale data.
+- **Route reads deliberately**: Reading from the leader's memory is not automatically [linearizable](./05-consistency-models.md), because the leader may already have been replaced. Protocols use a leader lease or a quorum check (Raft's `ReadIndex`) to make reads safe. Reading from any follower gives stale data.
 - **Plan snapshots and log compaction**: The log grows forever otherwise, and restart and catch-up times grow with it.
 - **Do not implement it yourself**: Use etcd, ZooKeeper, or a well-tested Raft library. Consensus implementations fail in ways that only show up under rare partition timings.
 
 ## Interview talking points
 
-- Define it in one sentence — agreement on an ordered log despite failures — then say what it is used for: metadata, locks, and leader records, not the bulk data path.
+- Define it in one sentence (agreement on an ordered log despite failures), then say what it is used for: metadata, locks, and leader records, not the bulk data path.
 - Explain the majority quorum through overlap: any two majorities share a node, so two conflicting commits are impossible. Use 5 nodes, quorum 3, tolerates 2 failures.
 - Be ready for "why odd numbers?" with the 4-versus-5 comparison.
 - Separate election from commitment: election is liveness, quorum plus terms is safety.
-- Name the price out loud — a majority round trip per write, and no writes at all without a majority — and connect it to the CP and PC/EC labels.
+- Name the price out loud (a majority round trip per write, and no writes at all without a majority), and connect it to the CP and PC/EC labels.
 - Prefer "put it in etcd" over "we would run Paxos". Knowing not to implement consensus is a stronger signal than reciting the protocol.
 - If asked to scale it, shard into multiple consensus groups rather than growing one.
 

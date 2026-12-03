@@ -1,29 +1,18 @@
 ---
 title: "Concurrency control"
 concepts:
-  - critical-section
-  - mutual-exclusion
-  - mutex
-  - semaphore
-  - atomic-operations
   - race-condition
+  - synchronization-primitives
   - deadlock
-  - priority-inversion
   - transaction-isolation-levels
-  - concurrency-anomalies
   - write-skew
   - mvcc
-  - snapshot-isolation
-  - pessimistic-locking
-  - optimistic-concurrency-control
-  - lock-contention-and-hotspots
+  - optimistic-vs-pessimistic-locking
 related:
-  - 02-scalability-and-reliability/03-reliability.md
-  - 02-scalability-and-reliability/10-resilience.md
-  - 02-scalability-and-reliability/12-observability.md
   - 03-data-storage/01-relational-databases.md
   - 04-distributed-systems/02-database-replication.md
-  - 04-distributed-systems/03-database-partitioning.md
+  - 04-distributed-systems/10-leader-election.md
+  - 02-scalability-and-reliability/10-resilience.md
   - 08-deep-dives/02-postgres.md
 ---
 
@@ -40,11 +29,12 @@ The problem shows up at three scopes, and the tools change with each one even th
 | Across replicas and shards | Nodes that each order their own writes | Nobody, unless you add coordination | Routing, colocation, 2PC, consensus, fencing tokens |
 
 The same bug appears at each scope. Two actors read a value, both compute a new one from it, and the second write erases the first. In a process that's a **race condition** on a counter. In a database it's a **lost update** on a balance. Across nodes it's two replicas accepting conflicting writes.
+
 Correctness is never free, since it is paid for in latency and throughput, so the goal at every scope is the **weakest mechanism that still protects the invariant you actually have**.
 
 Concurrency is also where many reliability failures come from, and it is easy to miss because nothing looks broken: the host is healthy, the service is available, and the dashboard is green while the data quietly goes wrong.
-The failure modes in [Reliability](../02-scalability-and-reliability/03-reliability.md) (race conditions, lost updates, duplicate side effects) are usually concurrency bugs.
-Several patterns in [Resilience](../02-scalability-and-reliability/10-resilience.md) are concurrency primitives underneath: a bulkhead is a bounded thread pool, a concurrency limit on a dependency is a semaphore, and backpressure is what a bounded queue does when it is full.
+
+The failure modes in [Reliability](../02-scalability-and-reliability/09-reliability.md) (race conditions, lost updates, duplicate side effects) are usually concurrency bugs. Several patterns in [Resilience](../02-scalability-and-reliability/10-resilience.md) are concurrency primitives underneath: a bulkhead is a bounded thread pool, a concurrency limit on a dependency is a semaphore, and backpressure is what a bounded queue does when it is full.
 
 ## Core concepts
 
@@ -102,7 +92,7 @@ This is exactly the bulkhead pattern from [Resilience](../02-scalability-and-rel
 - Allows threads to sleep until a condition becomes true
 - Typically used with a mutex for producer-consumer patterns
 
-Example: a consumer waits while the queue is empty; a producer pushes an item and signals the condition; the consumer wakes up, **re-checks** the condition, and processes the item.
+Example: a consumer waits while the queue is empty. A producer pushes an item and signals the condition. The consumer wakes up, **re-checks** the condition, and processes the item.
 
 The re-check matters: threads can wake spuriously, or another consumer may have taken the item first, so always wait in a loop rather than assuming the condition holds on wake-up.
 
@@ -112,7 +102,7 @@ The re-check matters: threads can wake spuriously, or another consumer may have 
 - **Compare-and-swap (CAS)**: Update a value only if it still holds the expected value, otherwise retry
 - Cheaper than a mutex under low contention, and they cannot deadlock
 
-Example: an atomic increment on a metrics counter removes the read-modify-write race entirely; a CAS loop on a status field applies a state transition only if no one else changed the state first.
+Example: an atomic increment on a metrics counter removes the read-modify-write race entirely. A CAS loop on a status field applies a state transition only if no one else changed the state first.
 
 Lock-free structures built from CAS are fast but hard to get right, and they can still livelock under heavy contention. Reach for a plain lock first, and for an atomic only when the state is a single word or contention is measured to be a problem.
 
@@ -140,7 +130,7 @@ Databases hit the same cycle when two transactions lock the same rows in opposit
 
 #### Livelock
 
-Threads keep reacting, but no useful progress is made. Two workers repeatedly release and retry the same lock "to be polite"; both stay active, neither completes. Randomized backoff breaks the symmetry, in the same way jitter breaks synchronized retries.
+Threads keep reacting, but no useful progress is made. Two workers repeatedly release and retry the same lock "to be polite". Both stay active, and neither completes. Randomized backoff breaks the symmetry, in the same way jitter breaks synchronized retries.
 
 #### Starvation
 
@@ -231,12 +221,12 @@ An isolation level is the database's promise about which of the anomalies above 
 
 | Isolation level                      | Prevents                                | Still allows                                             | Notes                                                             |
 | ------------------------------------ | --------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------- |
-| Read uncommitted                     | Dirty writes                            | Dirty reads, and everything below                        | Rarely useful; PostgreSQL treats it as read committed             |
+| Read uncommitted                     | Dirty writes                            | Dirty reads, and everything below                        | Rarely useful. PostgreSQL treats it as read committed             |
 | Read committed                       | Dirty reads                             | Non-repeatable reads, phantoms, lost updates, write skew | Default in PostgreSQL, Oracle, and SQL Server                     |
-| Repeatable read / snapshot isolation | Non-repeatable reads, most lost updates | Write skew; phantoms depending on the engine             | Default in InnoDB, which also blocks most phantoms with gap locks |
+| Repeatable read / snapshot isolation | Non-repeatable reads, most lost updates | Write skew, and phantoms depending on the engine         | Default in InnoDB, which also blocks most phantoms with gap locks |
 | Serializable                         | Everything above                        | Nothing in this list                                     | Highest cost: retryable aborts under SSI, or blocking under 2PL   |
 
-The names are not portable. PostgreSQL's `REPEATABLE READ` and Oracle's `SERIALIZABLE` are both snapshot isolation; InnoDB's `REPEATABLE READ` adds gap locks that block most phantoms. Ask what an engine prevents, not what it calls the level.
+The names are not portable. PostgreSQL's `REPEATABLE READ` and Oracle's `SERIALIZABLE` are both snapshot isolation. InnoDB's `REPEATABLE READ` adds gap locks that block most phantoms. Ask what an engine prevents, not what it calls the level.
 
 Stronger is not free: `SERIALIZABLE` costs either aborts you have to retry (PostgreSQL's serializable snapshot isolation) or blocking (two-phase locking). Most engines let you set the level per transaction, so raise it on the few transactions that need it rather than globally.
 
@@ -248,7 +238,7 @@ Take locks as you go, shared for reads and exclusive for writes, and release non
 
 #### MVCC
 
-Modern engines (PostgreSQL, InnoDB, Oracle) keep **multiple versions** of each row. A write creates a new version stamped with the writing transaction; a reader gets a **snapshot**, the set of versions committed as of a chosen point in time. The headline consequence is that **readers do not block writers and writers do not block readers**; only writer/writer conflicts on the same row actually wait.
+Modern engines (PostgreSQL, InnoDB, Oracle) keep **multiple versions** of each row. A write creates a new version stamped with the writing transaction. A reader gets a **snapshot**, the set of versions committed as of a chosen point in time. The headline consequence is that **readers do not block writers and writers do not block readers**. Only writer/writer conflicts on the same row actually wait.
 
 Isolation levels then fall out of *when* the snapshot is taken:
 
@@ -313,7 +303,7 @@ Cons:
 - Every conflict is wasted work, so the cost scales with the conflict rate
 - Needs a bounded, jittered retry loop, or a contention spike becomes a retry storm
 
-Rule of thumb: optimistic for low-conflict traffic and anything spanning user think time; pessimistic for genuinely hot rows and strict invariants.
+Rule of thumb: optimistic for low-conflict traffic and anything spanning user think time. Use pessimistic locking for genuinely hot rows and strict invariants.
 
 ### Hotspots and contention
 
@@ -334,30 +324,28 @@ Mitigations:
 
 Everything above assumes one node ordering its own work. Replication and partitioning break that assumption in different ways.
 
-**Replica reads.** An isolation level is a promise made by the node that serves the read.
-A replica seconds behind the primary ([replication](./02-database-replication.md)) serves a perfectly consistent snapshot that is simply **old**, so raising the isolation level on the replica fixes nothing.
-The resulting problems are session-scoped rather than transaction-scoped: read-your-writes (a user does not see their own commit) and monotonic reads (successive reads land on different replicas and time appears to run backwards).
-The fixes are routing decisions:
+**Replica reads.** An isolation level is a promise made by the node that serves the read. A replica seconds behind the primary ([replication](./02-database-replication.md)) serves a perfectly consistent snapshot that is simply **old**, so raising the isolation level on the replica fixes nothing.
+
+The resulting problems are session-scoped rather than transaction-scoped: read-your-writes (a user does not see their own commit) and monotonic reads (successive reads land on different replicas and time appears to run backwards). The fixes are routing decisions:
 
 - Read from the primary after a write
 - Pin the session
 - Wait for the replica's apply position
 
-**Cross-shard transactions.** Within one shard the primary can order everything it is asked to serialize.
-Across shards ([partitioning](./03-database-partitioning.md)) no single node sees the whole transaction, so atomicity needs [2PC](../06-architecture-patterns/08-two-phase-commit.md) and isolation needs a shared notion of time (Spanner's TrueTime).
-Write skew is worse here: the two conflicting reads can land on different shards, so no node ever observes the conflict even when every shard is serializable on its own.
-That is the real argument for colocating whatever must commit together under one partition key.
+**Cross-shard transactions.** Within one shard the primary can order everything it is asked to serialize. Across shards ([partitioning](./03-database-partitioning.md)) no single node sees the whole transaction, so atomicity needs [2PC](../06-architecture-patterns/08-two-phase-commit.md) and isolation needs a shared notion of time (Spanner's TrueTime).
 
-**Distributed locks.** A mutex across machines needs an owner that survives crashes, so it becomes a lease with an expiry. A lease can expire while its holder is paused (GC, network stall) and still believes it owns the lock, which is why distributed locks need **fencing tokens**. See [leader election](./07-leader-election.md) for leases and fencing.
+Write skew is worse here. The two conflicting reads can land on different shards, so no node ever observes the conflict even when every shard is serializable on its own. That is the real argument for colocating whatever must commit together under one partition key.
+
+**Distributed locks.** A mutex across machines needs an owner that survives crashes, so it becomes a lease with an expiry. A lease can expire while its holder is paused (GC, network stall) and still believes it owns the lock, which is why distributed locks need **fencing tokens**. See [leader election](./10-leader-election.md) for leases and fencing.
 
 ## Design guidelines
 
-- **Start from the invariant**, then choose the mechanism, not the other way round. Name the specific anomaly or race you are defending against; "we will use transactions" or "we will add a lock" is not an answer
+- **Start from the invariant**, then choose the mechanism, not the other way round. Name the specific anomaly or race you are defending against. "We will use transactions" or "we will add a lock" is not an answer
 - **Avoid sharing in the first place**: Prefer immutable data, thread-local state, message passing, or a single owner per key. State that is not shared cannot race
 - **Keep critical sections and transactions short**: It cuts lock wait, deadlock risk, and MVCC version bloat at the same time. Never perform I/O or a remote call while holding a lock or an open transaction
 - **Use a single global lock order** everywhere: For mutexes in code and for rows in transactions
 - **Bound every wait and every retry**: Try-lock with a timeout, bounded jittered retries on conflicts and deadlock aborts
-- **Bound every queue**: An unbounded work queue turns overload into memory exhaustion; a bounded one applies backpressure, as described in [Resilience](../02-scalability-and-reliability/10-resilience.md)
+- **Bound every queue**: An unbounded work queue turns overload into memory exhaustion, while a bounded one applies backpressure, as described in [Resilience](../02-scalability-and-reliability/10-resilience.md)
 - **Cap concurrency per dependency**: A semaphore per downstream service isolates a slow dependency from the rest of the process
 
 ## Observability for concurrency issues
@@ -374,11 +362,11 @@ Concurrency bugs are timing-dependent and rarely reproduce on demand, so the ins
 ## Interview talking points
 
 - Start from the shared state and the invariant it must preserve, then choose the primitive or isolation level
-- Name the scope: threads in a process, transactions in a database, or nodes across a network. The failure modes rhyme; the tools do not
+- Name the scope: threads in a process, transactions in a database, or nodes across a network. The failure modes rhyme, but the tools do not
 - In a process, match the primitive to the access pattern: read-heavy (read-write lock), bounded resource (semaphore), single word (atomic)
 - State your deadlock-prevention plan explicitly: consistent lock ordering plus bounded waits
-- Read committed is the common default and still allows lost updates and write skew; say so before claiming the database handles it
-- MVCC means readers do not block writers; the price is version cleanup, so long transactions are expensive
+- Read committed is the common default and still allows lost updates and write skew. Say so before claiming the database handles it
+- MVCC means readers do not block writers. The price is version cleanup, so long transactions are expensive
 - Write skew is the anomaly snapshot isolation misses: lock what you read, or go serializable
 - A stale replica read is a routing problem, not an isolation problem
 - Serializable across shards needs 2PC and synchronized clocks, so colocate instead
