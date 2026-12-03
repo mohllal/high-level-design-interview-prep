@@ -280,5 +280,3 @@ In both cases the client is steered by something above the load balancer: DNS, a
 ## Reference materials
 
 - [DNS Support for Load Balancing (RFC 1794)](https://datatracker.ietf.org/doc/html/rfc1794)
-- [Google SRE - Load Balancing at the Frontend](https://sre.google/sre-book/load-balancing-frontend/)
-- [Google SRE - Load Balancing in the Datacenter](https://sre.google/sre-book/load-balancing-datacenter/)

@@ -226,7 +226,4 @@ A counter or range allocator gives the shortest codes, because the numbers start
 ## Reference materials
 
 - [RFC 9562 - Universally Unique IDentifiers (UUIDs)](https://www.rfc-editor.org/rfc/rfc9562)
-- *Announcing Snowflake*, Twitter Engineering Blog, 2010
-- *Ticket Servers: Distributed Unique Primary Keys on the Cheap*, Flickr Engineering Blog, 2010
-- *Sharding and IDs at Instagram*, Instagram Engineering Blog, 2012
 - [ULID specification](https://github.com/ulid/spec)

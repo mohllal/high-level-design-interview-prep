@@ -11,7 +11,7 @@ related:
   - 01-communication/03-dns.md
   - 01-communication/04-http.md
   - 02-scalability-and-reliability/01-latency-and-throughput.md
-  - 02-scalability-and-reliability/06-proxies.md
+  - 02-scalability-and-reliability/04-proxies.md
 ---
 
 # Networking fundamentals
@@ -54,7 +54,7 @@ Data link              2        Link            "L2": MAC addresses, switches, A
 Physical               1        Link            cables, radio
 ```
 
-"Layer 4" and "layer 7" are the two labels that come up constantly, because they describe what a [load balancer](../02-scalability-and-reliability/07-load-balancing.md) or [proxy](../02-scalability-and-reliability/06-proxies.md) can see and therefore what it can route on.
+"Layer 4" and "layer 7" are the two labels that come up constantly, because they describe what a [load balancer](../02-scalability-and-reliability/05-load-balancing.md) or [proxy](../02-scalability-and-reliability/04-proxies.md) can see and therefore what it can route on.
 
 ## TCP vs UDP
 
@@ -127,7 +127,7 @@ TLS has to end somewhere so that something can read the request. Where it ends i
 - **Passthrough to the app**: TLS stays end to end. The load balancer can then only route on L4 information (or the SNI hostname), and every app owns its certificates
 - **Mutual TLS between services**: Both sides present certificates, which gives every hop a service identity as well as encryption. A service mesh usually handles it
 
-The common shape is to terminate at the edge or load balancer for routing and to use mutual TLS inside, so a network position alone never grants access. See [proxies](../02-scalability-and-reliability/06-proxies.md) and [service infrastructure patterns](../06-architecture-patterns/05-service-infrastructure-patterns.md).
+The common shape is to terminate at the edge or load balancer for routing and to use mutual TLS inside, so a network position alone never grants access. See [proxies](../02-scalability-and-reliability/04-proxies.md) and [service infrastructure patterns](../06-architecture-patterns/05-service-infrastructure-patterns.md).
 
 ## Data encapsulation
 
@@ -221,7 +221,7 @@ Adding it up on a link with a 50 ms round-trip time (RTT), a cold HTTPS page loa
 | HTTP request and response | 1                          | 50 ms             |
 | Total before first byte   | 4 (1 when fully warmed up) | 200 ms            |
 
-That is 200 ms of pure waiting before the server has done any work at all, and it is why connection reuse, DNS and TLS session caching, and edge termination via a [CDN](../02-scalability-and-reliability/08-cdn.md) move the needle so much. See [latency and throughput](../02-scalability-and-reliability/01-latency-and-throughput.md) for how to reason about these numbers.
+That is 200 ms of pure waiting before the server has done any work at all, and it is why connection reuse, DNS and TLS session caching, and edge termination via a [CDN](../02-scalability-and-reliability/06-cdn.md) move the needle so much. See [latency and throughput](../02-scalability-and-reliability/01-latency-and-throughput.md) for how to reason about these numbers.
 
 ## Interview talking points
 
@@ -235,10 +235,4 @@ That is 200 ms of pure waiting before the server has done any work at all, and i
 ## Reference materials
 
 - [RFC 9293 - Transmission Control Protocol (TCP)](https://www.rfc-editor.org/rfc/rfc9293)
-- [RFC 768 - User Datagram Protocol (UDP)](https://www.rfc-editor.org/rfc/rfc768)
-- [RFC 791 - Internet Protocol (IPv4)](https://www.rfc-editor.org/rfc/rfc791)
-- [RFC 8200 - Internet Protocol, Version 6 (IPv6)](https://www.rfc-editor.org/rfc/rfc8200)
-- [RFC 1034 - Domain Names: Concepts and Facilities](https://www.rfc-editor.org/rfc/rfc1034)
-- [RFC 1035 - Domain Names: Implementation and Specification](https://www.rfc-editor.org/rfc/rfc1035)
 - [RFC 8446 - The Transport Layer Security (TLS) Protocol Version 1.3](https://www.rfc-editor.org/rfc/rfc8446)
-- [RFC 9000 - QUIC: A UDP-Based Multiplexed and Secure Transport](https://www.rfc-editor.org/rfc/rfc9000)

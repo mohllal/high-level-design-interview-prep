@@ -269,5 +269,4 @@ RocksDB deserves special attention. It is the most widely deployed LSM tree impl
 - [The Log-Structured Merge-Tree (LSM-Tree), O'Neil et al. (1996)](https://www.cs.umb.edu/~poneil/lsmtree.pdf)
 - [LevelDB Implementation Notes](https://github.com/google/leveldb/blob/main/doc/impl.md)
 - [RocksDB Documentation: Compaction](https://github.com/facebook/rocksdb/wiki/Compaction)
-- [Designing Data-Intensive Applications by Martin Kleppmann (Chapter 3: Storage and Retrieval)](https://dataintensive.net/)
 - [Bigtable: A Distributed Storage System for Structured Data (OSDI 2006)](https://research.google.com/archive/bigtable-osdi06.pdf)

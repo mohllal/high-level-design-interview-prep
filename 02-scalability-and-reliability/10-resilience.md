@@ -158,5 +158,4 @@ Most of these come from telemetry rather than intuition. See [Observability](./1
 
 ## Reference materials
 
-- [Google SRE - Addressing Cascading Failures](https://sre.google/sre-book/addressing-cascading-failures/)
 - [AWS Builders Library - Timeouts, retries, and backoff](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/)

@@ -11,7 +11,7 @@ related:
   - 04-distributed-systems/03-database-partitioning.md
   - 02-scalability-and-reliability/07-rate-limiting.md
   - 06-architecture-patterns/04-microservices-architecture.md
-  - 07-security/01-oauth2.md
+  - 07-security/02-oauth2.md
 ---
 
 # Multi-tenancy and cell-based architecture
@@ -153,7 +153,7 @@ sequenceDiagram
     W->>DB: SET app.tenant_id from the message, then query
 ```
 
-- **Resolve it once, at the edge**: From the subdomain (`acme.app.com`), a path prefix, or a claim in the access token (see [OAuth 2.0](../07-security/01-oauth2.md)). If a request carries both, check that they agree
+- **Resolve it once, at the edge**: From the subdomain (`acme.app.com`), a path prefix, or a claim in the access token (see [OAuth 2.0](../07-security/02-oauth2.md)). If a request carries both, check that they agree
 - **Never trust a tenant ID the client sends in the body**: Derive it from authentication, or a user can simply change it
 - **Propagate it everywhere**: Service-to-service headers, message envelopes for async jobs, scheduled tasks, and log and trace context. A background job with no tenant context is where leaks usually happen
 - **Enforce it at the data layer**: A repository layer or ORM scope that always adds the tenant filter, plus RLS as a backstop, so correctness does not depend on every query author remembering

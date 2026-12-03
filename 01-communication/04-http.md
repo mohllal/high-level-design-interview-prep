@@ -9,8 +9,8 @@ concepts:
 related:
   - 01-communication/02-networking-fundamentals.md
   - 02-scalability-and-reliability/01-latency-and-throughput.md
-  - 02-scalability-and-reliability/07-load-balancing.md
-  - 02-scalability-and-reliability/08-cdn.md
+  - 02-scalability-and-reliability/05-load-balancing.md
+  - 02-scalability-and-reliability/06-cdn.md
 ---
 
 # HTTP
@@ -188,7 +188,7 @@ The version is mostly a transport detail, but a few consequences reach into the 
 
 The biggest one is load balancing. An L4 load balancer balances **connections**, not requests. With HTTP/1.1 a busy client opens many short connections, so connections spread evenly. With HTTP/2 (and gRPC, which runs on it) one client keeps one connection open for hours and sends everything down it, so one backend gets all of that client's traffic.
 
-The fixes are an L7 load balancer that spreads individual requests across backends, client-side load balancing, or a maximum connection age that forces clients to reconnect periodically. See [load balancing](../02-scalability-and-reliability/07-load-balancing.md).
+The fixes are an L7 load balancer that spreads individual requests across backends, client-side load balancing, or a maximum connection age that forces clients to reconnect periodically. See [load balancing](../02-scalability-and-reliability/05-load-balancing.md).
 
 The other consequences:
 
@@ -208,10 +208,6 @@ The other consequences:
 
 ## Reference materials
 
-- [RFC 1945 - HTTP/1.0](https://www.rfc-editor.org/rfc/rfc1945)
 - [RFC 9110 - HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110)
-- [RFC 9112 - HTTP/1.1](https://www.rfc-editor.org/rfc/rfc9112)
 - [RFC 9113 - HTTP/2](https://www.rfc-editor.org/rfc/rfc9113)
 - [RFC 9114 - HTTP/3](https://www.rfc-editor.org/rfc/rfc9114)
-- [RFC 9000 - QUIC: A UDP-Based Multiplexed and Secure Transport](https://www.rfc-editor.org/rfc/rfc9000)
-- [RFC 9204 - QPACK: Field Compression for HTTP/3](https://www.rfc-editor.org/rfc/rfc9204)

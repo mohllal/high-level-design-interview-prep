@@ -8,8 +8,8 @@ concepts:
   - server-concurrency-models
 related:
   - 01-communication/02-networking-fundamentals.md
-  - 02-scalability-and-reliability/04-scalability.md
-  - 02-scalability-and-reliability/07-load-balancing.md
+  - 02-scalability-and-reliability/02-scalability.md
+  - 02-scalability-and-reliability/05-load-balancing.md
   - 01-communication/08-peer-to-peer-networks.md
 ---
 
@@ -82,8 +82,8 @@ graph LR
 ```
 
 - **Presentation tier**: The client itself, plus any server-rendered UI
-- **Edge**: [DNS](./03-dns.md) resolves the name, and a [CDN](../02-scalability-and-reliability/08-cdn.md) or edge proxy terminates TLS, serves cached content, and absorbs abuse close to the user
-- **Application tier**: Stateless app servers running business logic behind a [load balancer](../02-scalability-and-reliability/07-load-balancing.md). Scaled horizontally by adding instances
+- **Edge**: [DNS](./03-dns.md) resolves the name, and a [CDN](../02-scalability-and-reliability/06-cdn.md) or edge proxy terminates TLS, serves cached content, and absorbs abuse close to the user
+- **Application tier**: Stateless app servers running business logic behind a [load balancer](../02-scalability-and-reliability/05-load-balancing.md). Scaled horizontally by adding instances
 - **Data tier**: Databases, caches, and object storage. Scaled with replicas, partitioning, or bigger instances
 
 The tiers matter because they saturate at different times and for different reasons. Adding app servers does nothing if the bottleneck is a single primary database, so a good answer names which tier is the constraint before proposing to scale anything.

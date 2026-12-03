@@ -96,7 +96,7 @@ These terms describe overlapping points on one spectrum, and interviews often us
 
 In practice one component plays several of these roles. An application load balancer *is* a reverse proxy that happens to emphasize distribution, and a CDN PoP is a reverse proxy replicated worldwide. Nginx, HAProxy, Envoy, and cloud gateways can all be configured as any of them. Pick the word that names the responsibility you are talking about, and be explicit when a single box is doing more than one.
 
-An API gateway is the reverse proxy specialized for APIs: one entry point that owns authentication, quotas, routing to services, and sometimes response aggregation. Its design, and when a gateway per client type is better, are covered in [service infrastructure patterns](../06-architecture-patterns/05-service-infrastructure-patterns.md) and [backend for frontend](../06-architecture-patterns/04-backend-for-frontend.md).
+An API gateway is the reverse proxy specialized for APIs: one entry point that owns authentication, quotas, routing to services, and sometimes response aggregation. Its design, and when a gateway per client type is better, are covered in [service infrastructure patterns](../06-architecture-patterns/05-service-infrastructure-patterns.md) and [backend for frontend](../06-architecture-patterns/06-backend-for-frontend.md).
 
 For how traffic is actually distributed once it reaches the pool (algorithms, health checks, and redundancy topologies), see [load balancing](./05-load-balancing.md). For the geographically distributed case (cache keys, pull vs push, origin shields, and invalidation), see [CDN](./06-cdn.md).
 

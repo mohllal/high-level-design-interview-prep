@@ -332,7 +332,7 @@ The resulting problems are session-scoped rather than transaction-scoped: read-y
 - Pin the session
 - Wait for the replica's apply position
 
-**Cross-shard transactions.** Within one shard the primary can order everything it is asked to serialize. Across shards ([partitioning](./03-database-partitioning.md)) no single node sees the whole transaction, so atomicity needs [2PC](../06-architecture-patterns/08-two-phase-commit.md) and isolation needs a shared notion of time (Spanner's TrueTime).
+**Cross-shard transactions.** Within one shard the primary can order everything it is asked to serialize. Across shards ([partitioning](./03-database-partitioning.md)) no single node sees the whole transaction, so atomicity needs [2PC](../06-architecture-patterns/10-two-phase-commit.md) and isolation needs a shared notion of time (Spanner's TrueTime).
 
 Write skew is worse here. The two conflicting reads can land on different shards, so no node ever observes the conflict even when every shard is serializable on its own. That is the real argument for colocating whatever must commit together under one partition key.
 
@@ -374,7 +374,6 @@ Concurrency bugs are timing-dependent and rarely reproduce on demand, so the ins
 
 ## Reference materials
 
-- [The Little Book of Semaphores](https://greenteapress.com/wp/semaphores/)
 - [The Go Memory Model](https://go.dev/ref/mem)
 - [PostgreSQL transaction isolation](https://www.postgresql.org/docs/current/transaction-iso.html)
 - [PostgreSQL concurrency control and MVCC](https://www.postgresql.org/docs/current/mvcc.html)

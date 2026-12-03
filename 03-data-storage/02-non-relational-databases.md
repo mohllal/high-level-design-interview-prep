@@ -13,7 +13,7 @@ related:
   - 03-data-storage/03-sql-vs-nosql.md
   - 03-data-storage/08-wide-column-databases.md
   - 04-distributed-systems/03-database-partitioning.md
-  - 04-distributed-systems/05-cap-and-pacelc-theorems.md
+  - 04-distributed-systems/06-cap-and-pacelc.md
 ---
 
 # Non-relational databases (NoSQL)
@@ -62,7 +62,7 @@ The right-hand column is a **common default**, not a property of the category. P
 - **Cassandra**: Lets you choose `R` and `W` per request, so the same cluster can be strict or loose
 - **Neo4j**: Typically a strongly consistent cluster with one write leader
 
-Do not write "NoSQL = BASE = AP" on a whiteboard. Name the product's **default write path** and say what happens to it during a partition. See [CAP and PACELC](../04-distributed-systems/05-cap-and-pacelc-theorems.md) for the framing and [Replication](../04-distributed-systems/02-database-replication.md) for the quorum mechanics.
+Do not write "NoSQL = BASE = AP" on a whiteboard. Name the product's **default write path** and say what happens to it during a partition. See [CAP and PACELC](../04-distributed-systems/06-cap-and-pacelc.md) for the framing and [Replication](../04-distributed-systems/02-database-replication.md) for the quorum mechanics.
 
 Eventual consistency means replicas **converge**. It does not say when. If a user must see their own write, you still need read-your-writes: route them to the primary, pin a session token, or size `R` and `W` so the quorums overlap.
 

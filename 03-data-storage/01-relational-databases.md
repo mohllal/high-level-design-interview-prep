@@ -11,7 +11,7 @@ related:
   - 03-data-storage/02-non-relational-databases.md
   - 03-data-storage/03-sql-vs-nosql.md
   - 03-data-storage/04-database-indexes.md
-  - 04-distributed-systems/06-concurrency-control.md
+  - 04-distributed-systems/09-concurrency-control.md
   - 08-deep-dives/02-postgres.md
 ---
 
@@ -143,7 +143,7 @@ CHECK (quantity > 0 AND total_amount >= 0)
 
 Concurrent transactions should not trample each other.
 
-How much they can see of each other is the **isolation level**, and that is a long topic of its own: dirty reads, phantoms, write skew, locks vs MVCC. See [Database Concurrency Control](../04-distributed-systems/06-concurrency-control.md#inside-a-database).
+How much they can see of each other is the **isolation level**, and that is a long topic of its own: dirty reads, phantoms, write skew, locks vs MVCC. See [Database Concurrency Control](../04-distributed-systems/09-concurrency-control.md#inside-a-database).
 
 ### Durability
 

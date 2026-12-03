@@ -117,7 +117,7 @@ Deleting a key removes it from its leaf. In the textbook algorithm, a leaf that 
 
 Real engines are lazier. Merging costs writes and locking, and the space is often about to be reused by new inserts, so many engines leave underfull pages in place and only reclaim pages that become completely empty.
 
-Postgres goes further: a deleted row's index entry stays until `VACUUM` removes it, because concurrent transactions may still need to see the old row (see [concurrency control](../04-distributed-systems/06-concurrency-control.md#mvcc)).
+Postgres goes further: a deleted row's index entry stays until `VACUUM` removes it, because concurrent transactions may still need to see the old row (see [concurrency control](../04-distributed-systems/09-concurrency-control.md#mvcc)).
 
 The result over time is a **bloated index**: half-empty pages scattered through the tree, so the index is larger than its data, fewer useful keys fit in cache, and range scans read more pages than they should. The remedies:
 
@@ -157,7 +157,7 @@ An alternative design avoids in-place updates entirely. **Copy-on-write B-trees*
 
 ## Concurrent access
 
-Many transactions read and modify the same tree at once. Locking the whole tree would serialize everything, so engines use short-lived, page-level locks called **latches**. These are distinct from the transaction locks described in [concurrency control](../04-distributed-systems/06-concurrency-control.md).
+Many transactions read and modify the same tree at once. Locking the whole tree would serialize everything, so engines use short-lived, page-level locks called **latches**. These are distinct from the transaction locks described in [concurrency control](../04-distributed-systems/09-concurrency-control.md).
 
 The classic technique is **latch coupling** (also called crabbing): while descending, a thread latches the child before releasing the parent, so no other thread can split the child out from under it. A writer can release ancestor latches early once it reaches a node that is safe, meaning a node with enough room that a split below it cannot propagate up.
 

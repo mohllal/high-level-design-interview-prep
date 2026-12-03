@@ -224,7 +224,4 @@ counter briefly differs between readers    eventual is fine
 
 ## Reference materials
 
-- *Linearizability: A Correctness Condition for Concurrent Objects* by Maurice Herlihy and Jeannette Wing, 1990
-- *Session Guarantees for Weakly Consistent Replicated Data* by Douglas Terry and others, 1994
-- *Designing Data-Intensive Applications* by Martin Kleppmann, chapters 5 and 9
 - [Jepsen - Consistency Models](https://jepsen.io/consistency)

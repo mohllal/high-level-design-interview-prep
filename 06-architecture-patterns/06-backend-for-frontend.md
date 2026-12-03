@@ -9,7 +9,7 @@ concepts:
 related:
   - 06-architecture-patterns/05-service-infrastructure-patterns.md
   - 06-architecture-patterns/04-microservices-architecture.md
-  - 07-security/01-oauth2.md
+  - 07-security/02-oauth2.md
 ---
 
 # Backend for frontend (BFF)
@@ -52,7 +52,7 @@ The same four jobs an API gateway does, but scoped to one client and therefore f
 - **Aggregation**: Fans one client request out to several services and assembles a single response, exactly like a shared gateway. See [aggregation and fan-out](./05-service-infrastructure-patterns.md#aggregation-and-fan-out) for the mechanics (required vs optional upstreams, partial degradation).
 - **Response shaping**: Returns only the fields this client renders, in the shape this client's views expect. A mobile BFF might collapse five backend fields into one computed one, while a web BFF might return the full record because a details page needs it.
 - **Protocol translation**: Nothing requires every BFF to speak the same protocol to its own client. A web BFF exposing GraphQL for flexible querying and a mobile BFF exposing a handful of fixed REST endpoints can sit in front of the same backend services.
-- **Session and auth handling**: Terminates the client's authentication concern so services do not each reimplement it. For a browser SPA this is the standard recommendation: the BFF runs the OAuth flow and holds tokens server-side behind a session cookie, so the browser never touches a bearer token. See [storing tokens on the client](../07-security/01-oauth2.md#storing-tokens-on-the-client).
+- **Session and auth handling**: Terminates the client's authentication concern so services do not each reimplement it. For a browser SPA this is the standard recommendation: the BFF runs the OAuth flow and holds tokens server-side behind a session cookie, so the browser never touches a bearer token. See [storing tokens on the client](../07-security/02-oauth2.md#storing-tokens-on-the-client).
 
 ## Ownership is the mechanism, not a side effect
 

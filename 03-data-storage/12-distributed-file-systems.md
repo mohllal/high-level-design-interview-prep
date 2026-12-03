@@ -10,7 +10,7 @@ concepts:
 related:
   - 03-data-storage/11-object-storage.md
   - 03-data-storage/10-checksums.md
-  - 05-messaging-and-processing/04-mapreduce.md
+  - 05-messaging-and-processing/04-batch-processing.md
   - 04-distributed-systems/02-database-replication.md
 ---
 
@@ -87,7 +87,7 @@ Why large chunks help:
 
 - Replication and recovery happen per chunk, which keeps the bookkeeping coarse and cheap
 - The metadata server tracks far fewer objects, so it can keep everything in memory
-- Compute can be scheduled next to the data, which is the data locality that [MapReduce](../05-messaging-and-processing/04-mapreduce.md) depends on
+- Compute can be scheduled next to the data, which is the data locality that [MapReduce](../05-messaging-and-processing/04-batch-processing.md) depends on
 
 What they cost:
 

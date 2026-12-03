@@ -229,4 +229,3 @@ For a deep walk through Cassandra's internals (compaction strategies, tunable co
 - [Bigtable: A Distributed Storage System for Structured Data (OSDI 2006)](https://research.google.com/archive/bigtable-osdi06.pdf)
 - [Cassandra: A Decentralized Structured Storage System (LADIS 2009)](https://www.cs.cornell.edu/projects/ladis2009/papers/lakshman-ladis2009.pdf)
 - [Apache Cassandra Documentation: Data Modeling](https://cassandra.apache.org/doc/stable/cassandra/data_modeling/)
-- [Designing Data-Intensive Applications by Martin Kleppmann (Chapter 3: Storage and Retrieval)](https://dataintensive.net/)

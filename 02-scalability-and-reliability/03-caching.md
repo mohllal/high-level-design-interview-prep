@@ -11,7 +11,7 @@ concepts:
 related:
   - 02-scalability-and-reliability/06-cdn.md
   - 04-distributed-systems/01-hashing.md
-  - 03-data-storage/07-bloom-filters.md
+  - 03-data-storage/06-bloom-filters.md
   - 02-scalability-and-reliability/10-resilience.md
 ---
 
@@ -227,7 +227,7 @@ Other things to plan for in a distributed tier:
 Mitigations:
 
 - **Negative caching**: Cache the fact that a key does not exist, with a short TTL so a later insert is picked up quickly.
-- **Bloom filter**: Keep an in-memory filter of every key that exists and consult it on a miss, so a "definitely not present" answer short-circuits the database query. See [Bloom Filters](../03-data-storage/07-bloom-filters.md) for how the filter works, how to size it, and why deleted keys are the operational catch.
+- **Bloom filter**: Keep an in-memory filter of every key that exists and consult it on a miss, so a "definitely not present" answer short-circuits the database query. See [Bloom Filters](../03-data-storage/06-bloom-filters.md) for how the filter works, how to size it, and why deleted keys are the operational catch.
 - **Input validation**: Reject structurally impossible identifiers at the edge before they reach the cache at all.
 
 Negative caching example:

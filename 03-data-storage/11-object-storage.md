@@ -287,5 +287,3 @@ Upload integrity is where [checksums](./10-checksums.md) come in. Send a checksu
 ## Reference materials
 
 - [Amazon S3 User Guide](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html)
-- *Erasure Coding in Windows Azure Storage* by Cheng Huang et al., USENIX ATC 2012
-- *f4: Facebook's Warm BLOB Storage System* by Subramanian Muralidhar et al., OSDI 2014

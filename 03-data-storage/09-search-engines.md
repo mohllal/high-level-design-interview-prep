@@ -276,6 +276,3 @@ In practice the two are combined in **hybrid search**: keyword retrieval for pre
 ## Reference materials
 
 - [Apache Lucene](https://lucene.apache.org/)
-- [Introduction to Information Retrieval - Manning, Raghavan, and Schutze](https://nlp.stanford.edu/IR-book/)
-- *The Probabilistic Relevance Framework: BM25 and Beyond* by Stephen Robertson and Hugo Zaragoza
-- *Elasticsearch: The Definitive Guide* by Clinton Gormley and Zachary Tong

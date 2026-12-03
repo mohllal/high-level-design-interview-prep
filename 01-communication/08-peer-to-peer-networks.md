@@ -10,8 +10,8 @@ concepts:
 related:
   - 01-communication/01-client-server.md
   - 04-distributed-systems/01-hashing.md
-  - 04-distributed-systems/08-consensus.md
-  - 02-scalability-and-reliability/08-cdn.md
+  - 04-distributed-systems/11-consensus.md
+  - 02-scalability-and-reliability/06-cdn.md
 ---
 
 # Peer-to-peer networks
@@ -27,7 +27,7 @@ The interesting question is never "what is P2P" but how a network with no member
 - **Self-organization**: Membership changes constantly, and the overlay repairs its own structure without an operator.
 - **Partial knowledge**: No peer knows the full membership. Every decision is made from a small local view.
 
-Partial knowledge is the property that drives everything else. It is why lookups take several hops, why failure detection is lazy, and why the coordination mechanisms from [consensus](../04-distributed-systems/08-consensus.md) do not transfer directly.
+Partial knowledge is the property that drives everything else. It is why lookups take several hops, why failure detection is lazy, and why the coordination mechanisms from [consensus](../04-distributed-systems/11-consensus.md) do not transfer directly.
 
 ## Why use P2P?
 
@@ -38,7 +38,7 @@ Partial knowledge is the property that drives everything else. It is why lookups
 
 In practice that means large file distribution (BitTorrent-style swarms), decentralized content networks (IPFS-like designs), blockchain block and transaction propagation, and gossip-based membership inside otherwise conventional systems such as Cassandra and Consul.
 
-The trade-off is that discovery, security, and consistency all get harder, and that peers are untrusted, unreliable, and often unreachable. For plain content delivery, a [CDN](../02-scalability-and-reliability/08-cdn.md) buys the same bandwidth relief with none of these problems. P2P earns its place when the distribution cost, the absence of a trusted operator, or censorship resistance is the dominant constraint.
+The trade-off is that discovery, security, and consistency all get harder, and that peers are untrusted, unreliable, and often unreachable. For plain content delivery, a [CDN](../02-scalability-and-reliability/06-cdn.md) buys the same bandwidth relief with none of these problems. P2P earns its place when the distribution cost, the absence of a trusted operator, or censorship resistance is the dominant constraint.
 
 ## P2P architectures
 
@@ -193,7 +193,7 @@ A single owner per key would lose data every time a laptop closes, so a key is s
 **Which kind of quorum applies here matters, and the two are easy to conflate:**
 
 - The **majority quorum** used by Raft, Paxos, and Zab presumes a known, fixed member set. You cannot count a majority of a network whose membership nobody enumerates. It does not apply to an open DHT.
-- What DHTs can use is the other kind: **tunable read and write quorums** over a replica set, the `R + W > N` rule described in [Consensus](../04-distributed-systems/08-consensus.md#read-and-write-quorums-r--w--n). Dynamo-style stores took consistent hashing from this lineage and added exactly that, plus version metadata and read repair.
+- What DHTs can use is the other kind: **tunable read and write quorums** over a replica set, the `R + W > N` rule described in [Consensus](../04-distributed-systems/11-consensus.md#read-and-write-quorums-r--w--n). Dynamo-style stores took consistent hashing from this lineage and added exactly that, plus version metadata and read repair.
 - Classic Kademlia does neither. Writes are best-effort to the `k` closest peers, reads return the first value found, and correctness comes from **content addressing** instead: the key *is* the hash of the value, so a peer can verify what it received and discard anything that does not match. Under content addressing a wrong answer is detectable locally, which removes most of the reason to run a quorum at all.
 
 That last point is the design lesson to carry out of this section. When values are immutable and self-verifying, replication only has to provide availability. Mutable P2P state (IPNS records, DHT-published addresses, blockchain state) is where signatures, sequence numbers, and conflict resolution become unavoidable.
@@ -222,13 +222,13 @@ Two design points fall out of this:
 
 ### Consistency and partition behavior
 
-An open P2P network is **AP** in [CAP terms](../04-distributed-systems/05-cap-and-pacelc-theorems.md), and not by choice. The CP option requires a side that can tell it holds a majority of a known member set, and there is no such member set. Partition a DHT and both halves simply keep answering from the peers each can still reach. When the partition heals, routing tables merge and republishing pushes keys back onto the correct owners.
+An open P2P network is **AP** in [CAP terms](../04-distributed-systems/06-cap-and-pacelc.md), and not by choice. The CP option requires a side that can tell it holds a majority of a known member set, and there is no such member set. Partition a DHT and both halves simply keep answering from the peers each can still reach. When the partition heals, routing tables merge and republishing pushes keys back onto the correct owners.
 
 Using the framing from that note: AP here does not mean "no consistency", it means consistency is restored after the fact. What differs from a Dynamo-style store is *how*. There is no operator-run repair job, so convergence relies on publishers republishing, values expiring, and content addressing making stale or forged copies detectable by the reader.
 
 The exception worth naming is blockchains. They do reach agreement over open membership, but only by replacing majority voting with a costly leader lottery (proof of work or stake) and accepting **probabilistic finality**. A block is not committed so much as increasingly expensive to reverse.
 
-That is the Byzantine, open-membership corner referenced in [Consensus](../04-distributed-systems/08-consensus.md#what-consensus-cannot-do), and it buys agreement at a throughput and latency cost several orders of magnitude worse than a Raft group.
+That is the Byzantine, open-membership corner referenced in [Consensus](../04-distributed-systems/11-consensus.md#what-consensus-cannot-do), and it buys agreement at a throughput and latency cost several orders of magnitude worse than a Raft group.
 
 ## Gossip protocol
 

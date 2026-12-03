@@ -8,8 +8,8 @@ concepts:
   - dns-service-discovery
 related:
   - 01-communication/02-networking-fundamentals.md
-  - 02-scalability-and-reliability/08-cdn.md
-  - 02-scalability-and-reliability/07-load-balancing.md
+  - 02-scalability-and-reliability/06-cdn.md
+  - 02-scalability-and-reliability/05-load-balancing.md
   - 04-distributed-systems/04-multi-region-replication.md
 ---
 
@@ -156,7 +156,7 @@ Limitations that every one of these shares:
 - **Health awareness is only as fast as the TTL.** A failover policy can withdraw a dead target from new answers within seconds, but caches keep handing out the old answer until it expires
 - **Round-robin is not load balancing.** Clients cache one answer and stick to it, some always pick the first record, and there are no health checks. Put real load balancers behind the names and use DNS to choose between them
 
-For how this fits with global and regional load balancing, see [load balancing](../02-scalability-and-reliability/07-load-balancing.md). For its role in region failover and RTO, see [multi-region replication](../04-distributed-systems/04-multi-region-replication.md).
+For how this fits with global and regional load balancing, see [load balancing](../02-scalability-and-reliability/05-load-balancing.md). For its role in region failover and RTO, see [multi-region replication](../04-distributed-systems/04-multi-region-replication.md).
 
 ## Anycast
 
@@ -180,7 +180,7 @@ graph TD
 | Long connections | Unaffected by routing changes                 | A route change mid-connection can land packets on another PoP |
 | Who uses it      | Cloud DNS routing policies, multi-region apps | Root servers, public resolvers, CDNs, DDoS scrubbing          |
 
-Anycast suits short, stateless exchanges (DNS queries themselves) and edges that terminate connections close to the user. Large CDNs combine both: anycast to reach the edge, GeoDNS or latency maps to steer between edge clusters. See [CDN](../02-scalability-and-reliability/08-cdn.md#getting-users-to-an-edge).
+Anycast suits short, stateless exchanges (DNS queries themselves) and edges that terminate connections close to the user. Large CDNs combine both: anycast to reach the edge, GeoDNS or latency maps to steer between edge clusters. See [CDN](../02-scalability-and-reliability/06-cdn.md#getting-users-to-an-edge).
 
 ## DNS as a dependency
 
@@ -221,9 +221,5 @@ Its limits are the same caching and metadata limits as public DNS: a client that
 ## Reference materials
 
 - [RFC 1034 - Domain Names: Concepts and Facilities](https://www.rfc-editor.org/rfc/rfc1034)
-- [RFC 1035 - Domain Names: Implementation and Specification](https://www.rfc-editor.org/rfc/rfc1035)
-- [RFC 2782 - A DNS RR for specifying the location of services (SRV)](https://www.rfc-editor.org/rfc/rfc2782)
-- [RFC 7871 - Client Subnet in DNS Queries](https://www.rfc-editor.org/rfc/rfc7871)
 - [RFC 8767 - Serving Stale Data to Improve DNS Resiliency](https://www.rfc-editor.org/rfc/rfc8767)
-- [RFC 9460 - Service Binding and Parameter Specification via the DNS (SVCB and HTTPS)](https://www.rfc-editor.org/rfc/rfc9460)
 - [Cloudflare Learning Center - What is DNS?](https://www.cloudflare.com/learning/dns/what-is-dns/)

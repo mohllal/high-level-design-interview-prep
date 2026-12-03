@@ -10,7 +10,7 @@ related:
   - 03-data-storage/01-relational-databases.md
   - 03-data-storage/02-non-relational-databases.md
   - 04-distributed-systems/03-database-partitioning.md
-  - 06-architecture-patterns/10-transactional-outbox.md
+  - 06-architecture-patterns/12-transactional-outbox.md
 ---
 
 # SQL vs NoSQL
@@ -124,7 +124,7 @@ A typical service:
 
 The relational database stays the **system of record** for money and identity. Every other store is derived, cached, or specialized, and should be rebuildable from the system of record if it is lost.
 
-Dual writes to two stores fail independently, so use an [outbox](../06-architecture-patterns/10-transactional-outbox.md) or change data capture when the copies must not diverge silently.
+Dual writes to two stores fail independently, so use an [outbox](../06-architecture-patterns/12-transactional-outbox.md) or change data capture when the copies must not diverge silently.
 
 ## Changing your mind later
 

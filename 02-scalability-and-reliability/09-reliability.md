@@ -10,7 +10,7 @@ related:
   - 02-scalability-and-reliability/08-availability.md
   - 02-scalability-and-reliability/10-resilience.md
   - 05-messaging-and-processing/01-messaging-patterns.md
-  - 03-data-storage/08-checksums.md
+  - 03-data-storage/10-checksums.md
 ---
 
 # Reliability
@@ -55,7 +55,7 @@ The second line is the practical lesson: cutting recovery time is usually cheape
 
 - **Partial failure**: One service in a chain fails while the rest succeed, leaving the operation half-applied
 - **Duplicate side effects**: A retry or redelivery re-runs an operation that was not safe to repeat
-- **Race conditions and lost updates**: Concurrent writers overwrite each other, in-process or in the database (see [Concurrency control](../04-distributed-systems/06-concurrency-control.md))
+- **Race conditions and lost updates**: Concurrent writers overwrite each other, in-process or in the database (see [Concurrency control](../04-distributed-systems/09-concurrency-control.md))
 - **Replica divergence**: Reads hit a lagging or diverged replica and return stale or conflicting data
 - **Silent corruption**: Bit rot or a bad write is stored and replicated because nothing validates it
 - **Unhandled edge cases**: Assumptions that hold in testing (ordered delivery, unique input, clock monotonicity) but not in production
@@ -97,7 +97,7 @@ The messaging-side view of these patterns (acknowledgments, delivery semantics, 
 
 - **Constraints and invariants at the storage layer**: Unique keys, foreign keys, and check constraints catch bugs that application code forgets to
 - **Validation at boundaries**: Reject malformed input at ingress rather than storing it and discovering it later
-- **[Checksums](../03-data-storage/08-checksums.md)**: Detect corruption in transit and at rest, since replication happily copies bad bytes
+- **[Checksums](../03-data-storage/10-checksums.md)**: Detect corruption in transit and at rest, since replication happily copies bad bytes
 - **Reconciliation jobs**: Periodically compare systems that should agree (ledger versus payment provider, cache versus source of truth) and alert on drift
 
 Reconciliation matters because prevention is never complete. Assume some fraction of writes will be wrong and build the job that finds them.
@@ -135,8 +135,3 @@ The design goal is to keep reliability mechanisms **explicit, few, and simple en
 - Say "at-least-once delivery plus idempotent processing" rather than claiming exactly-once.
 - Enumerate failure modes first, then map each one to a mitigation.
 - Cover detection and recovery, not only prevention: reducing MTTR moves the number as much as reducing failures.
-
-## Reference materials
-
-- [Google SRE Book - Addressing Cascading Failures](https://sre.google/sre-book/addressing-cascading-failures/)
-- [Release It! Stability Patterns](https://pragprog.com/titles/mnee2/release-it-second-edition/)

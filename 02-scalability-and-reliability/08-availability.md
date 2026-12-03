@@ -96,7 +96,7 @@ The word that matters is *independent*. Two replicas in the same rack, on the sa
 - Use multi-region when a regional outage is unacceptable, or when users are geographically spread
 - Define explicit failover criteria and practice failover drills, so the runbook is not first used during an incident
 
-Multi-region raises availability but forces a consistency trade-off across the replication link. See [CAP and PACELC](../04-distributed-systems/05-cap-and-pacelc-theorems.md) for the reasoning, and [multi-region replication](../04-distributed-systems/04-multi-region-replication.md) for the mechanics.
+Multi-region raises availability but forces a consistency trade-off across the replication link. See [CAP and PACELC](../04-distributed-systems/06-cap-and-pacelc.md) for the reasoning, and [multi-region replication](../04-distributed-systems/04-multi-region-replication.md) for the mechanics.
 
 ### Graceful degradation
 
@@ -190,4 +190,3 @@ The *burn rate* (how fast the budget is being consumed) is also a good alerting 
 ## Reference materials
 
 - [The Calculus of Service Availability](https://queue.acm.org/detail.cfm?id=3096459)
-- [Google SRE Book - Service Level Objectives](https://sre.google/sre-book/service-level-objectives/)

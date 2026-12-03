@@ -8,9 +8,9 @@ concepts:
   - eventual-consistency-and-ordering
 related:
   - 05-messaging-and-processing/01-messaging-patterns.md
-  - 06-architecture-patterns/06-event-sourcing.md
-  - 06-architecture-patterns/09-saga.md
-  - 06-architecture-patterns/10-transactional-outbox.md
+  - 06-architecture-patterns/08-event-sourcing.md
+  - 06-architecture-patterns/11-saga.md
+  - 06-architecture-patterns/12-transactional-outbox.md
 ---
 
 # Event-driven architecture (EDA)
@@ -75,7 +75,7 @@ The single most common modelling mistake in an event-driven system is publishing
 
 Publishing `SendWelcomeEmail` to a topic that exactly one service subscribes to is a command wearing an event's clothes. It breaks as soon as a second subscriber appears. Publishing `UserRegistered` and letting the email service decide what to do with it is the event-driven version of the same feature.
 
-This vocabulary is shared across the whole family of patterns in this folder: [CQRS](../06-architecture-patterns/07-cqrs.md) separates the command side from the query side, and [Event Sourcing](../06-architecture-patterns/06-event-sourcing.md) persists the resulting events as the system of record.
+This vocabulary is shared across the whole family of patterns in this folder: [CQRS](../06-architecture-patterns/09-cqrs.md) separates the command side from the query side, and [Event Sourcing](../06-architecture-patterns/08-event-sourcing.md) persists the resulting events as the system of record.
 
 ## Event patterns
 
@@ -173,13 +173,13 @@ The first two patterns use events to *communicate* state that lives somewhere el
 
 That buys a complete audit trail and the ability to answer questions about any past point in time, at the cost of schema evolution being permanent (old events are never rewritten) and reads needing separate projections.
 
-Treat it as an option for the services whose history is genuinely part of the domain, not as the default for every service in an event-driven system. [Event Sourcing](../06-architecture-patterns/06-event-sourcing.md) covers the aggregates, event store, projections, snapshotting, and schema-evolution machinery in full.
+Treat it as an option for the services whose history is genuinely part of the domain, not as the default for every service in an event-driven system. [Event Sourcing](../06-architecture-patterns/08-event-sourcing.md) covers the aggregates, event store, projections, snapshotting, and schema-evolution machinery in full.
 
 ## Coordination patterns
 
 Once several services react to each other's events, a multi-step business process emerges. There are two ways to make that process happen, and the choice is one of the load-bearing decisions in an event-driven design.
 
-The full treatment of both (compensation, idempotency, orchestrator state, and a complete trade-off table) is in [saga](../06-architecture-patterns/09-saga.md). This section covers only the general coordination shape.
+The full treatment of both (compensation, idempotency, orchestrator state, and a complete trade-off table) is in [saga](../06-architecture-patterns/11-saga.md). This section covers only the general coordination shape.
 
 ### Choreography (decentralized)
 
@@ -246,7 +246,7 @@ Note the vocabulary shift in the orchestration diagram: the coordinator sends **
 
 That distinction is the practical difference between the two, not just a drawing convention. It is also why choreography composes naturally with the rest of this document (everything is an event), while orchestration introduces a component that speaks a second, command-based vocabulary.
 
-A rough rule: choreography for flows of two or three steps with no compensation, orchestration once the process has branches, timeouts, or work that must be undone. When steps span services and each needs a compensating action on failure, that orchestrated flow has a name and a full treatment of its own: see [saga](../06-architecture-patterns/09-saga.md) for the pros, cons, and implementation of both coordination styles in that context.
+A rough rule: choreography for flows of two or three steps with no compensation, orchestration once the process has branches, timeouts, or work that must be undone. When steps span services and each needs a compensating action on failure, that orchestrated flow has a name and a full treatment of its own: see [saga](../06-architecture-patterns/11-saga.md) for the pros, cons, and implementation of both coordination styles in that context.
 
 ## Event delivery infrastructure
 
@@ -306,7 +306,7 @@ The architectural decisions this forces (topic granularity, push versus pull, re
 
 One decision does belong here, because it is an application-design question rather than a broker one: **how the event gets published in the first place**. Writing to the database and then publishing to the broker is a dual write, and it will eventually leave one of the two done and the other not.
 
-Use the [Transactional Outbox](../06-architecture-patterns/10-transactional-outbox.md) to make the event part of the same transaction as the state change.
+Use the [Transactional Outbox](../06-architecture-patterns/12-transactional-outbox.md) to make the event part of the same transaction as the state change.
 
 ## Consistency, ordering, and duplicates
 
@@ -394,12 +394,12 @@ graph LR
 
 ### The distributed monolith with extra latency
 
-Replacing synchronous calls with events, but keeping a flow that still requires every step to complete before anything is useful, produces a system with all the coupling of the original and none of the debuggability. If the caller has to wait for the result anyway, a synchronous call is the more honest design. See [Microservices Architecture](../06-architecture-patterns/03-microservices-architecture.md).
+Replacing synchronous calls with events, but keeping a flow that still requires every step to complete before anything is useful, produces a system with all the coupling of the original and none of the debuggability. If the caller has to wait for the result anyway, a synchronous call is the more honest design. See [Microservices Architecture](../06-architecture-patterns/04-microservices-architecture.md).
 
 ## Interview talking points
 
 - Distinguish the three event patterns by what the payload carries: notification (an ID, forcing a callback), state transfer (the data itself), event sourcing (the event *is* the state, and there is no other copy).
-- Choreography versus orchestration is a trade of implicit versus explicit workflow ownership. Justify the choice by step count, branching, and whether compensation is needed, and cite [saga](../06-architecture-patterns/09-saga.md) as the full treatment once compensation enters the picture.
+- Choreography versus orchestration is a trade of implicit versus explicit workflow ownership. Justify the choice by step count, branching, and whether compensation is needed, and cite [saga](../06-architecture-patterns/11-saga.md) as the full treatment once compensation enters the picture.
 - Say what consistency is given up (eventual, not immediate) and name the concrete mechanisms that make it tolerable: partition-by-key ordering, version numbers, idempotent consumers, not just the word "eventually".
 - A broker-based event bus buys durability and replay at the cost of infrastructure. An in-process bus is simpler but loses both the moment the process dies mid-delivery.
 - Name the distributed-monolith failure mode: a synchronous request chain hidden behind asynchronous transport is not decoupled, it is just slower and harder to trace.

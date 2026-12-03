@@ -9,9 +9,9 @@ concepts:
   - etags-and-conditional-requests
 related:
   - 01-communication/05-communication-patterns.md
-  - 02-scalability-and-reliability/05-caching.md
-  - 04-distributed-systems/06-concurrency-control.md
-  - 02-scalability-and-reliability/09-rate-limiting.md
+  - 02-scalability-and-reliability/03-caching.md
+  - 04-distributed-systems/09-concurrency-control.md
+  - 02-scalability-and-reliability/07-rate-limiting.md
 ---
 
 # REST API
@@ -164,7 +164,7 @@ Deprecation guidance:
 
 ## Caching control
 
-Use caching headers on read endpoints to reduce latency and backend load. See [Caching](../02-scalability-and-reliability/05-caching.md) for cache placement and invalidation strategy.
+Use caching headers on read endpoints to reduce latency and backend load. See [Caching](../02-scalability-and-reliability/03-caching.md) for cache placement and invalidation strategy.
 
 - `Cache-Control`: Defines freshness (for example, `max-age=60`, `public`, `private`, `no-store`)
 - `ETag`: Version fingerprint of a representation
@@ -195,7 +195,7 @@ Example:
 3. B sends an update with a stale `If-Match: "v10"`
 4. Server rejects with `412`, forcing B to re-read and retry safely
 
-Result: prevents accidental overwrite of newer data without holding locks across requests, which a stateless API cannot do anyway. See [Concurrency Control](../04-distributed-systems/06-concurrency-control.md) for the optimistic versus pessimistic trade-off.
+Result: prevents accidental overwrite of newer data without holding locks across requests, which a stateless API cannot do anyway. See [Concurrency Control](../04-distributed-systems/09-concurrency-control.md) for the optimistic versus pessimistic trade-off.
 
 ## Long-running operations
 
@@ -242,8 +242,8 @@ Cap batch size server-side, as with page size, so one request cannot monopolize 
 
 ## Authentication and rate limiting
 
-- **Authentication**: Send credentials in the `Authorization` header, usually `Bearer <access token>` issued through [OAuth 2.0](../07-security/01-oauth2.md). Never in the URL, which ends up in logs, browser history, and `Referer` headers. Missing or invalid credentials are `401` with a `WWW-Authenticate` header. Valid credentials without permission are `403`
-- **Rate limiting**: Return `429 Too Many Requests` with `Retry-After`, and tell well-behaved clients where they stand before they hit the limit. The widely used `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` headers do this, and an IETF draft standardizes them as `RateLimit` and `RateLimit-Policy`. See [rate limiting](../02-scalability-and-reliability/09-rate-limiting.md) for the algorithms behind the numbers
+- **Authentication**: Send credentials in the `Authorization` header, usually `Bearer <access token>` issued through [OAuth 2.0](../07-security/02-oauth2.md). Never in the URL, which ends up in logs, browser history, and `Referer` headers. Missing or invalid credentials are `401` with a `WWW-Authenticate` header. Valid credentials without permission are `403`
+- **Rate limiting**: Return `429 Too Many Requests` with `Retry-After`, and tell well-behaved clients where they stand before they hit the limit. The widely used `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` headers do this, and an IETF draft standardizes them as `RateLimit` and `RateLimit-Policy`. See [rate limiting](../02-scalability-and-reliability/07-rate-limiting.md) for the algorithms behind the numbers
 
 ## Presenting an API in an interview
 
@@ -286,6 +286,5 @@ Then move on. Field-level schemas rarely earn interview time. The hard part of t
 ## Reference materials
 
 - [RFC 9110 - HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110)
-- [RFC 9111 - HTTP Caching](https://www.rfc-editor.org/rfc/rfc9111)
 - [RFC 9457 - Problem Details for HTTP APIs](https://www.rfc-editor.org/rfc/rfc9457)
 - [RESTful API Design Best Practices](https://restfulapi.net/)

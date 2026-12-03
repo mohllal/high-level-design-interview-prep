@@ -9,7 +9,7 @@ concepts:
   - replication-slot-management
   - cdc-vs-outbox-vs-dual-write
 related:
-  - 06-architecture-patterns/10-transactional-outbox.md
+  - 06-architecture-patterns/12-transactional-outbox.md
   - 04-distributed-systems/02-database-replication.md
   - 08-deep-dives/01-kafka.md
   - 05-messaging-and-processing/01-messaging-patterns.md
@@ -21,7 +21,7 @@ Change data capture (CDC) turns a database's own change log into a stream of eve
 
 The key move is that CDC does not invent a change-tracking mechanism. It reads the log the database already writes for durability and replication (the PostgreSQL WAL, the MySQL binlog, the MongoDB oplog), so it inherits completeness and ordering from a component the database cannot function without.
 
-[Transactional outbox](../06-architecture-patterns/10-transactional-outbox.md) introduces CDC as one way to publish outbox rows. That is a single application of it. This document is the general pattern: what CDC reads, how a pipeline is assembled, how a new consumer bootstraps, what the delivery guarantee actually is, and the operational failure modes that make CDC a database problem as much as a messaging one.
+[Transactional outbox](../06-architecture-patterns/12-transactional-outbox.md) introduces CDC as one way to publish outbox rows. That is a single application of it. This document is the general pattern: what CDC reads, how a pipeline is assembled, how a new consumer bootstraps, what the delivery guarantee actually is, and the operational failure modes that make CDC a database problem as much as a messaging one.
 
 ## The problem
 
@@ -48,7 +48,7 @@ graph TD
     APP -.-> NOTE
 ```
 
-The naive version is a **dual write**: commit the row, then update the cache, then call the indexer. It fails the same way every dual write fails. A crash or a timeout after the commit leaves the other systems permanently wrong, and no ordering of the calls closes the gap. [Transactional outbox](../06-architecture-patterns/10-transactional-outbox.md#the-dual-write-problem) covers why in detail.
+The naive version is a **dual write**: commit the row, then update the cache, then call the indexer. It fails the same way every dual write fails. A crash or a timeout after the commit leaves the other systems permanently wrong, and no ordering of the calls closes the gap. [Transactional outbox](../06-architecture-patterns/12-transactional-outbox.md#the-dual-write-problem) covers why in detail.
 
 Even when the delivery problem is solved, a second problem remains: the producer has to know its consumers. Every new downstream system means a change to the order service, a redeploy, and another failure path in its hot loop.
 
@@ -131,9 +131,9 @@ Four fields carry most of the weight:
 - **`source.lsn`** (or binlog file plus position): The position in the log. This is the event's identity and the connector's checkpoint.
 - **`source.snapshot`**: Whether this event came from the bootstrap snapshot or from live streaming.
 
-This shape is also the pattern's main limitation. A CDC event says a column went from `PENDING` to `PAID`. It does not say the payment was captured by a retry after a gateway timeout. Row diffs are a projection of intent, not intent itself, which is the distinction [event sourcing](../06-architecture-patterns/06-event-sourcing.md) is built on.
+This shape is also the pattern's main limitation. A CDC event says a column went from `PENDING` to `PAID`. It does not say the payment was captured by a retry after a gateway timeout. Row diffs are a projection of intent, not intent itself, which is the distinction [event sourcing](../06-architecture-patterns/08-event-sourcing.md) is built on.
 
-If consumers need business meaning rather than row deltas, emit real events through an [outbox](../06-architecture-patterns/10-transactional-outbox.md) and let CDC carry that table instead.
+If consumers need business meaning rather than row deltas, emit real events through an [outbox](../06-architecture-patterns/12-transactional-outbox.md) and let CDC carry that table instead.
 
 ## Architecture
 

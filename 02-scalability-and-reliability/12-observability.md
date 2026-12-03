@@ -198,6 +198,5 @@ The first is cheap. The second will be rejected or will dominate the monitoring 
 
 ## Reference materials
 
-- [Google SRE - Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/)
 - [OpenTelemetry Documentation](https://opentelemetry.io/docs/)
 - [The USE Method](https://www.brendangregg.com/usemethod.html)

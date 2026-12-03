@@ -10,7 +10,7 @@ related:
   - 02-scalability-and-reliability/10-resilience.md
   - 02-scalability-and-reliability/07-rate-limiting.md
   - 02-scalability-and-reliability/09-reliability.md
-  - 06-architecture-patterns/03-microservices-architecture.md
+  - 06-architecture-patterns/04-microservices-architecture.md
 ---
 
 # Circuit breaker
@@ -351,7 +351,7 @@ The interaction to be deliberate about is that a rate limiter's `429` is a *corr
 Good fits:
 
 - **Remote calls that can be slow**: External APIs, payment processors, third-party services, and anything else across a network you do not control.
-- **Service-to-service calls in a microservice system**: The canonical case, where the call graph makes a single failure cascade. See [Microservices architecture](../06-architecture-patterns/03-microservices-architecture.md).
+- **Service-to-service calls in a microservice system**: The canonical case, where the call graph makes a single failure cascade. See [Microservices architecture](../06-architecture-patterns/04-microservices-architecture.md).
 - **Any call with a meaningful fallback**: The pattern pays for itself fastest where "fail fast" can become "serve something useful fast".
 - **Shared, exhaustible resources**: Connection pools and thread pools whose exhaustion would affect unrelated work.
 

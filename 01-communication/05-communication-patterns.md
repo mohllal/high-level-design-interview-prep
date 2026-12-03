@@ -298,7 +298,6 @@ The rule of thumb: synchronous where the user is waiting on the answer, asynchro
 ## Reference materials
 
 - [gRPC core concepts](https://grpc.io/docs/what-is-grpc/core-concepts/)
-- *The Tail at Scale* - Jeffrey Dean and Luiz Andre Barroso, Communications of the ACM, 2013
 - [Protocol Buffers - Language guide (proto3)](https://protobuf.dev/programming-guides/proto3/)
 - [GraphQL - Best practices](https://graphql.org/learn/best-practices/)
 - [Enterprise Integration Patterns](https://www.enterpriseintegrationpatterns.com/patterns/messaging/index.html)

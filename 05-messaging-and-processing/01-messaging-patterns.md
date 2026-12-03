@@ -12,7 +12,7 @@ concepts:
 related:
   - 05-messaging-and-processing/02-event-driven-architecture.md
   - 01-communication/05-communication-patterns.md
-  - 06-architecture-patterns/10-transactional-outbox.md
+  - 06-architecture-patterns/12-transactional-outbox.md
   - 08-deep-dives/01-kafka.md
 ---
 
@@ -318,7 +318,7 @@ graph LR
     B --> C[Consumers]
 ```
 
-The relay can crash after publishing but before marking a row, so it republishes: the outbox gives at-least-once publishing, not exactly-once. Consumers still need to be idempotent, which the event ID from the outbox row makes straightforward. See [Transactional Outbox](../06-architecture-patterns/10-transactional-outbox.md) for the full pattern.
+The relay can crash after publishing but before marking a row, so it republishes: the outbox gives at-least-once publishing, not exactly-once. Consumers still need to be idempotent, which the event ID from the outbox row makes straightforward. See [Transactional Outbox](../06-architecture-patterns/12-transactional-outbox.md) for the full pattern.
 
 ## Routing patterns
 

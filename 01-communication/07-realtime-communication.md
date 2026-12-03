@@ -9,7 +9,7 @@ concepts:
 related:
   - 01-communication/05-communication-patterns.md
   - 01-communication/04-http.md
-  - 02-scalability-and-reliability/07-load-balancing.md
+  - 02-scalability-and-reliability/05-load-balancing.md
   - 05-messaging-and-processing/01-messaging-patterns.md
 ---
 
@@ -224,7 +224,7 @@ graph TD
     N3 --> C3[Clients]
 ```
 
-See [Pub/Sub](../05-messaging-and-processing/01-messaging-patterns.md#topics-and-subscriptions) for the fan-out model and [Load Balancing](../02-scalability-and-reliability/07-load-balancing.md) for connection-aware routing.
+See [Pub/Sub](../05-messaging-and-processing/01-messaging-patterns.md#topics-and-subscriptions) for the fan-out model and [Load Balancing](../02-scalability-and-reliability/05-load-balancing.md) for connection-aware routing.
 
 ### A capacity estimate
 
@@ -254,7 +254,7 @@ Related scaling notes:
 
 ## Operational considerations
 
-- **Idle timeouts**: proxies, load balancers, and NAT devices close connections that look idle. Set the timeout above your heartbeat interval on every hop. See [Proxies](../02-scalability-and-reliability/06-proxies.md).
+- **Idle timeouts**: proxies, load balancers, and NAT devices close connections that look idle. Set the timeout above your heartbeat interval on every hop. See [Proxies](../02-scalability-and-reliability/04-proxies.md).
 - **Heartbeats**: send a periodic ping (a WebSocket ping frame, or an SSE comment line such as `: keep-alive`) so both sides detect a dead peer and intermediaries see traffic.
 - **Reconnect with backoff and jitter**: after a node restart, every client reconnects at once. Exponential backoff plus randomized jitter prevents the thundering herd.
 - **Resume, do not restart**: track a cursor or event ID per client so a reconnect replays only what was missed. SSE gives this with `Last-Event-ID`, while WebSocket applications must implement it.

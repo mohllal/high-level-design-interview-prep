@@ -11,7 +11,7 @@ related:
   - 04-distributed-systems/01-hashing.md
   - 04-distributed-systems/02-database-replication.md
   - 04-distributed-systems/08-unique-id-generation.md
-  - 06-architecture-patterns/09-saga.md
+  - 06-architecture-patterns/11-saga.md
 ---
 
 # Database partitioning
@@ -143,14 +143,14 @@ The interaction with partitioning to remember: time-ordered IDs make good B-tree
 
 ## Cross-partition work
 
-A transaction that touches two shards is a distributed transaction ([2PC](../06-architecture-patterns/08-two-phase-commit.md)): extra RTTs, coordinator failure, more ways to be unsure.
+A transaction that touches two shards is a distributed transaction ([2PC](../06-architecture-patterns/10-two-phase-commit.md)): extra RTTs, coordinator failure, more ways to be unsure.
 
 What it costs is isolation, not just latency. Each shard can be perfectly serializable on its own and the pair of them still be wrong, because no single node ever sees both halves of the transaction. Cross-shard write skew is the standard example. See [concurrency control](./09-concurrency-control.md) for the anomalies themselves.
 
 Prefer:
 
 - Same partition key (colocate)
-- [Saga](../06-architecture-patterns/09-saga.md) or outbox: accept eventual consistency between aggregates
+- [Saga](../06-architecture-patterns/11-saga.md) or outbox: accept eventual consistency between aggregates
 - Denormalize so the read path does not join
 - App-side join only for rare admin paths, with a timeout and a cap on keys
 
