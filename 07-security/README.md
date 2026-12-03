@@ -1,13 +1,11 @@
 # Security
 
-Authentication and authorization between users, clients, and services.
+Who a caller is, what they may do, how an API defends itself, and how data stays protected in transit and at rest.
 
 ## Contents
 
-| Topic                       | Key Concepts                                                                |
-| --------------------------- | --------------------------------------------------------------------------- |
-| [OAuth 2.0](./01-oauth2.md) | Authorization code flow with PKCE, token validation, scopes, OpenID Connect |
-
----
-
-**Tip**: Each topic includes a reference materials section with curated external resources for deeper exploration.
+- [Authentication](./01-authentication.md)
+- [OAuth 2.0](./02-oauth2.md)
+- [Authorization](./03-authorization.md)
+- [API Security](./04-api-security.md)
+- [Encryption and Key Management](./05-encryption-and-key-management.md)

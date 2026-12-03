@@ -10,9 +10,10 @@ concepts:
   - scopes-and-least-privilege
   - openid-connect
 related:
-  - 01-communication/04-rest-api.md
-  - 02-scalability-and-reliability/09-rate-limiting.md
-  - 06-architecture-patterns/04-backend-for-frontend.md
+  - 07-security/01-authentication.md
+  - 07-security/03-authorization.md
+  - 01-communication/06-rest-api.md
+  - 06-architecture-patterns/06-backend-for-frontend.md
 ---
 
 # OAuth 2.0
@@ -23,14 +24,14 @@ A user delegates limited access to a third-party app (for example, "Sign in with
 
 **Core idea**: The client gets an **access token** covering a narrow slice of the user's permissions, never the user's credentials.
 
-This document covers the framework, its flows, and how a resource server enforces the tokens it issues. For the HTTP conventions those tokens ride on, see [REST API](../01-communication/04-rest-api.md).
+This document covers the framework, its flows, and how a resource server enforces the tokens it issues. For the HTTP conventions those tokens ride on, see [REST API](../01-communication/06-rest-api.md).
 
 ## Authentication vs authorization
 
 These are related but different:
 
-- **Authentication**: "Who are you?" (identity verification)
-- **Authorization**: "What are you allowed to do?" (permission check)
+- **Authentication**: "Who are you?" (identity verification). See [authentication](./01-authentication.md) for passwords, sessions, and tokens
+- **Authorization**: "What are you allowed to do?" (permission check). See [authorization](./03-authorization.md) for permission models and where checks run
 
 OAuth 2.0 is an **authorization** protocol. It issues tokens whose scopes define what a client may access, and it deliberately says nothing about how the user proved their identity to the authorization server.
 
@@ -82,13 +83,11 @@ OAuth sends a low-value, single-use **authorization code** over the front channe
 
 ## Choosing a flow
 
-| Situation                                                 | Flow                      |
-| --------------------------------------------------------- | ------------------------- |
-| Any app with a user present: web app, SPA, mobile, native | Authorization code + PKCE |
-| No user at all: service to service, cron job, ETL         | Client credentials        |
-| Input-constrained device: TV, CLI, IoT                    | Device authorization      |
-| Access token expired, user should not be re-prompted      | Refresh token             |
-| Anything else (implicit, password grant)                  | Avoid, legacy             |
+- **Any app with a user present** (web app, SPA, mobile, native): Authorization code + PKCE
+- **No user at all** (service to service, cron job, ETL): Client credentials
+- **Input-constrained device** (TV, CLI, IoT): Device authorization
+- **Access token expired, and the user should not be re-prompted**: Refresh token
+- **Anything else** (implicit, password grant): Avoid, these are legacy
 
 The in-progress OAuth 2.1 consolidation formalizes exactly this shortlist: authorization code with PKCE, client credentials, and device authorization, with the legacy grants removed.
 
@@ -166,7 +165,7 @@ sequenceDiagram
 
 No refresh token is issued: the client holds its own credentials and can simply request a new token when the old one expires. Cache the token until shortly before `exp` rather than fetching one per request.
 
-Scopes still matter here. A single all-powerful service client that every internal caller shares is the machine equivalent of a shared root password; issue one client per service with only the scopes that service needs.
+Scopes still matter here. A single all-powerful service client that every internal caller shares is the machine equivalent of a shared root password. Issue one client per service with only the scopes that service needs.
 
 When a service must call another service **on behalf of the calling user**, client credentials loses that context, since the downstream service only sees the caller. The options are to forward the user's original access token (simple, but widens that token's audience) or to use token exchange (RFC 8693) to swap it for a token scoped to the downstream service.
 
@@ -212,9 +211,7 @@ Revoking a refresh token (RFC 7009) is what actually ends a session. Revoking a 
 
 ### Implicit flow (legacy)
 
-Returns the access token directly in the redirect URI fragment, with no code exchange.
-It existed because browsers could not make cross-origin calls to a token endpoint before CORS was widely supported.
-It has three problems:
+Returns the access token directly in the redirect URI fragment, with no code exchange. It existed because browsers could not make cross-origin calls to a token endpoint before CORS was widely supported. It has three problems:
 
 - Puts the token on the front channel
 - Cannot deliver a refresh token safely
@@ -230,13 +227,13 @@ The client collects the username and password and posts them to the token endpoi
 
 Scopes limit what a token can do. They express **delegated consent**: what the user allowed this app to attempt.
 
-They are not a complete authorization system. Scope answers "did the user let this app do this?"; the resource server's own access control still has to answer "is this user allowed to touch this particular record?". A token carrying `write:repo` for Alice must still not be able to write to Bob's repository.
+They are not a complete authorization system. Scope answers "did the user let this app do this?" The resource server's own access control still has to answer "is this user allowed to touch this particular record?". A token carrying `write:repo` for Alice must still not be able to write to Bob's repository.
 
 **Good practice:**
 
 - Request the minimum scope needed (`read:profile`, not `admin:*`), and request incrementally: ask for calendar access the first time the user opens the calendar feature, not during signup
 - Name scopes after an action and a resource (`read:repo`, `write:repo`), and keep the vocabulary stable, since scopes are a public API contract
-- Enforce scopes at the resource server on every request; never assume the client only calls what it asked for
+- Enforce scopes at the resource server on every request. Never assume the client only calls what it asked for
 - Keep the consent screen honest about what each scope actually grants
 
 **Example check:**
@@ -257,7 +254,7 @@ The resource server is where authorization is actually enforced, and how it vali
 | Revocation | Immediate, the authorization server is the source of truth | Not until `exp`, unless you add a revocation check              |
 | Leakage    | Reveals nothing about the user or the grant                | Claims are signed, not encrypted, so anything inside is exposed |
 
-Checks a resource server must make on a JWT access token:
+Checks a resource server must make on a JWT access token (see [authentication](./01-authentication.md) for how JWTs are structured and signed):
 
 1. **Signature**, against the key whose `kid` matches, fetched from the issuer's `jwks_uri`
 2. **`iss`** matches the expected authorization server exactly
@@ -272,18 +269,18 @@ A common hybrid is to introspect an opaque token once at the API gateway and pas
 
 **Revoking JWT access tokens** is the awkward case, and the reason "log out everywhere" is hard. The usual answers: keep access tokens short so the window is small, revoke the refresh token so no new access tokens are issued, and for high-value operations check a small denylist of revoked token IDs (`jti`) or a per-user "tokens issued before this timestamp are invalid" marker.
 
-**Sender-constrained tokens** are the next step up. A bearer token is usable by anyone who holds it; mTLS-bound tokens (RFC 8705) and DPoP (RFC 9449) bind a token to a key the client proves it holds, so a stolen token alone is useless. Worth raising for payments, banking, or any high-value API.
+**Sender-constrained tokens** are the next step up. A bearer token is usable by anyone who holds it. mTLS-bound tokens (RFC 8705) and DPoP (RFC 9449) bind a token to a key the client proves it holds, so a stolen token alone is useless. Worth raising for payments, banking, or any high-value API.
 
 ## OAuth and API design
 
-How tokens surface in an HTTP API. See [REST API](../01-communication/04-rest-api.md) for the status code and error-shape conventions this builds on.
+How tokens surface in an HTTP API. See [REST API](../01-communication/06-rest-api.md) for the status code and error-shape conventions this builds on.
 
 - **Transport**: `Authorization: Bearer <token>`, header only. Never a query parameter, since URLs end up in logs, referrers, and browser history.
 - **401 vs 403**: Return `401 Unauthorized` when the token is missing, expired, or invalid, and `403 Forbidden` when the token is valid but lacks the required scope or permission. Both should carry `WWW-Authenticate: Bearer` with an `error` value (`invalid_token`, `insufficient_scope`) so a client can tell "refresh my token" from "ask the user for more scope".
-- **Client retry behavior**: A `401 invalid_token` justifies exactly one refresh and one retry; a second failure means re-authenticate. A `403` should never be retried with the same token.
+- **Client retry behavior**: A `401 invalid_token` justifies exactly one refresh and one retry. A second failure means re-authenticate. A `403` should never be retried with the same token.
 - **Where to validate**: An API gateway can check signature, issuer, audience, expiry, and coarse scope once for every service behind it. Per-resource authorization ("is this Alice's order?") has to stay in the service that owns the data.
-- **Scope granularity**: Map scopes to endpoint groups, not to individual routes. `read:orders` and `write:orders` scale; a scope per endpoint produces a consent screen nobody reads.
-- **Rate limiting**: Once requests carry a token, `client_id` and `sub` are far better rate-limit keys than IP address. See [Rate limiting](../02-scalability-and-reliability/09-rate-limiting.md).
+- **Scope granularity**: Map scopes to endpoint groups, not to individual routes. `read:orders` and `write:orders` scale, while a scope per endpoint produces a consent screen nobody reads.
+- **Rate limiting**: Once requests carry a token, `client_id` and `sub` are far better rate-limit keys than IP address. See [Rate limiting](../02-scalability-and-reliability/07-rate-limiting.md).
 - **Caching**: Responses to authenticated requests must not land in a shared cache. Set `Cache-Control: private` (or `no-store`) so a gateway or CDN never serves one user's data to another.
 
 ## OAuth 2.0 vs OpenID Connect
@@ -303,15 +300,15 @@ OIDC reuses the same authorization code flow and adds:
 
 **Two mistakes worth naming:**
 
-- Sending the ID token to an API as if it were an access token. The ID token's audience is the client; a correctly implemented API rejects it.
-- Using `email` as the user's primary key. `sub` is the stable identifier; email addresses change, and unless `email_verified` is true the provider never checked it.
+- Sending the ID token to an API as if it were an access token. The ID token's audience is the client, so a correctly implemented API rejects it.
+- Using `email` as the user's primary key. `sub` is the stable identifier. Email addresses change, and unless `email_verified` is true the provider never checked it.
 
 In interviews, reach for OAuth when the problem is delegated API access, and OIDC when the problem is login, single sign-on, or "Sign in with X".
 
 ## Storing tokens on the client
 
 - **Server-rendered web app**: Tokens stay on the server, keyed by an `HttpOnly`, `Secure`, `SameSite` session cookie. The browser never holds a token. Simplest and safest.
-- **SPA**: Prefer the [Backend-for-frontend](../06-architecture-patterns/04-backend-for-frontend.md) (BFF) pattern, where a thin server-side component runs the OAuth flow, holds the tokens, and exposes cookie-authenticated endpoints to the SPA. If tokens must live in the browser, keep the access token in memory only, and never put a refresh token in `localStorage`, where any injected script can read it.
+- **SPA**: Prefer the [Backend-for-frontend](../06-architecture-patterns/06-backend-for-frontend.md) (BFF) pattern, where a thin server-side component runs the OAuth flow, holds the tokens, and exposes cookie-authenticated endpoints to the SPA. If tokens must live in the browser, keep the access token in memory only, and never put a refresh token in `localStorage`, where any injected script can read it.
 - **Mobile and native**: Use the platform secure store and run the flow in the system browser (`ASWebAuthenticationSession`, Android Custom Tabs), not an embedded WebView. An embedded WebView can read the user's credentials and breaks single sign-on with other apps.
 - **Machine clients**: Keep client secrets in a secret manager and rotate them. Where the provider supports it, prefer mTLS or private-key JWT client authentication over a shared secret.
 
@@ -319,15 +316,15 @@ Any cross-site scripting flaw in a browser app compromises whatever that page ca
 
 ## Security best practices
 
-- Require HTTPS everywhere; the only conventional exception is a loopback redirect URI for native apps
+- Require HTTPS everywhere. The only conventional exception is a loopback redirect URI for native apps
 - Register exact redirect URIs, with no wildcards, and keep open redirects off any registered host
 - Use PKCE on every authorization code flow, with `S256` only
 - Validate `state` on the callback, and `nonce` inside the ID token
 - Keep client secrets out of anything shipped to a user: mobile bundles, JavaScript, and public repositories
 - Prefer short-lived access tokens paired with rotating refresh tokens
-- Validate signature, `iss`, `aud`, and `exp` on every JWT access token; never accept `alg: none` or a signing key referenced by the token itself
+- Validate signature, `iss`, `aud`, and `exp` on every JWT access token. Never accept `alg: none` or a signing key referenced by the token itself
 - Revoke refresh tokens on logout, password change, and suspicious activity
-- Keep tokens out of URLs, logs, and error reports; redact `Authorization` headers in tracing and crash reporting
+- Keep tokens out of URLs, logs, and error reports, and redact `Authorization` headers in tracing and crash reporting
 
 ## Common failure modes
 
@@ -342,7 +339,7 @@ Any cross-site scripting flaw in a browser app compromises whatever that page ca
 
 ## Interview talking points
 
-- OAuth 2.0 delegates authorization; identity is OIDC's job, and an access token is not proof of who the user is.
+- OAuth 2.0 delegates authorization. Identity is OIDC's job, and an access token is not proof of who the user is.
 - Default to authorization code + PKCE for anything user-facing, client credentials for service-to-service, and the device flow for constrained input.
 - Explain the access/refresh split clearly: a short-lived bearer credential plus a long-lived, revocable session.
 - Know the JWT versus opaque trade-off: local validation with no hot-path network call, paid for with weak revocation.
@@ -352,11 +349,6 @@ Any cross-site scripting flaw in a browser app compromises whatever that page ca
 ## Reference materials
 
 - [RFC 6749 - OAuth 2.0 Authorization Framework](https://datatracker.ietf.org/doc/html/rfc6749)
-- [RFC 6750 - Bearer Token Usage](https://datatracker.ietf.org/doc/html/rfc6750)
-- [RFC 7009 - Token Revocation](https://datatracker.ietf.org/doc/html/rfc7009)
 - [RFC 7636 - PKCE](https://datatracker.ietf.org/doc/html/rfc7636)
-- [RFC 7662 - Token Introspection](https://datatracker.ietf.org/doc/html/rfc7662)
-- [RFC 8628 - Device Authorization Grant](https://datatracker.ietf.org/doc/html/rfc8628)
 - [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html)
 - [OAuth 2.0 Security Best Current Practice](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-security-topics)
-- [OAuth 2.1 Authorization Framework (draft)](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1)
