@@ -2,33 +2,33 @@
 title: "Service infrastructure patterns"
 concepts:
   - api-gateway
-  - backend-for-frontend
   - service-discovery
-  - service-registry
   - service-mesh
   - sidecar-proxy
   - client-side-vs-server-side-load-balancing
   - configuration-and-secret-distribution
 related:
-  - 06-architecture-patterns/03-microservices-architecture.md
-  - 06-architecture-patterns/04-backend-for-frontend.md
-  - 02-scalability-and-reliability/06-proxies.md
-  - 02-scalability-and-reliability/07-load-balancing.md
-  - 04-distributed-systems/07-leader-election.md
+  - 06-architecture-patterns/04-microservices-architecture.md
+  - 06-architecture-patterns/06-backend-for-frontend.md
+  - 02-scalability-and-reliability/04-proxies.md
+  - 02-scalability-and-reliability/05-load-balancing.md
+  - 04-distributed-systems/10-leader-election.md
 ---
 
 # Service infrastructure patterns
 
 Service infrastructure is the layer that lets services find each other, be reached by clients, authenticate their peers, and be configured, without every service implementing all of that itself.
 
-[Microservices architecture](./03-microservices-architecture.md) describes the decomposition. This document describes what has to exist underneath it for the decomposition to actually run.
-The patterns here are not microservices-specific: any system with more than a couple of separately deployed processes hits the same questions, and answers them either deliberately with a gateway, a registry, and a config store, or accidentally with hardcoded IP addresses and a wiki page of environment variables.
+[Microservices architecture](./04-microservices-architecture.md) describes the decomposition. This document describes what has to exist underneath it for the decomposition to actually run.
 
-The framing worth holding onto is that none of this is new functionality. A monolith already had routing, dependency lookup, and configuration; it got them from a URL router, an import statement, and a file on disk. Splitting the process moves each one onto the network, where it becomes a distributed systems problem with its own failure modes.
+The patterns here are not microservices-specific. Any system with more than a couple of separately deployed processes hits the same questions, and answers them either deliberately with a gateway, a registry, and a config store, or accidentally with hardcoded IP addresses and a wiki page of environment variables.
+
+The framing worth holding onto is that none of this is new functionality. A monolith already had routing, dependency lookup, and configuration. It got them from a URL router, an import statement, and a file on disk. Splitting the process moves each one onto the network, where it becomes a distributed systems problem with its own failure modes.
 
 ## Why this layer exists
 
 Inside one process, calling another component is a method call against an address the linker resolved at startup. Across a fleet, the same call needs an address that changes every deploy, a health signal, a timeout, a retry policy, a credential, and a trace header. Every one of those is a small problem.
+
 The reason they need a platform is that there are N services multiplied by M concerns, and solving each cell independently produces N slightly different, slightly wrong implementations.
 
 | Concern             | Inside one process              | Across a service fleet                                                                                          |
@@ -63,13 +63,14 @@ graph TB
 ```
 
 The library approach is cheaper to start and gives the application full control, which is why Netflix's original stack (Eureka for discovery, Ribbon for client-side load balancing, Hystrix for breakers) was a set of Java libraries. Its limits show up in two places: a second language means a second implementation, and a policy change means recompiling and redeploying every service that embeds it.
+
 The infrastructure approach pays a larger fixed cost for a uniform, out-of-process answer that a platform team can change on its own.
 
 Most real systems run both. A gateway at the edge, discovery and load balancing wherever they are cheapest, and application-level fallbacks that no proxy could implement because only the application knows what a request means.
 
 ## API gateway
 
-A gateway is the single entry point clients talk to. Architecturally it is a reverse proxy (see [proxies](../02-scalability-and-reliability/06-proxies.md#reverse-proxy-server-side)) with routing intelligence and knowledge of the API surface: it terminates TLS, authenticates the caller, applies quotas, routes by path or host to whichever service owns that part of the API, and hides the service topology from clients entirely.
+A gateway is the single entry point clients talk to. Architecturally it is a reverse proxy (see [proxies](../02-scalability-and-reliability/04-proxies.md#reverse-proxy-server-side)) with routing intelligence and knowledge of the API surface: it terminates TLS, authenticates the caller, applies quotas, routes by path or host to whichever service owns that part of the API, and hides the service topology from clients entirely.
 
 ```mermaid
 graph LR
@@ -91,14 +92,14 @@ The value is that cross-cutting concerns get implemented once, at a point every 
 
 - **TLS termination**: One certificate lifecycle at the edge instead of one per service. Whether the internal hop is re-encrypted is a separate, explicit decision, and a [service mesh](#service-mesh-and-sidecar-proxies) is the usual way to say yes without touching application code.
 - **Authentication**: Validate the token once, reject anonymous traffic at the edge, and forward a verified identity inward. Services then do *authorization* against an identity they can trust rather than re-parsing credentials.
-- **Rate limiting and quotas**: The edge is where per-client identity is actually known, which is exactly the placement argument in [rate limiting](../02-scalability-and-reliability/09-rate-limiting.md#placement). Rejecting excess traffic here spends no backend capacity on requests that will fail anyway.
+- **Rate limiting and quotas**: The edge is where per-client identity is actually known, which is exactly the placement argument in [rate limiting](../02-scalability-and-reliability/07-rate-limiting.md#placement). Rejecting excess traffic here spends no backend capacity on requests that will fail anyway.
 - **Routing and versioning**: Path, host, and header routing lets `/v2/orders` reach a new service while `/v1/orders` still reaches the old one, so client migration and service migration are decoupled.
 - **Observability**: One place that sees every external request, assigns the request ID, and starts the trace that [observability](../02-scalability-and-reliability/12-observability.md#distributed-tracing) then propagates across hops.
 - **Protocol translation**: External REST or GraphQL over HTTP/1.1, internal gRPC over HTTP/2, without every service exposing both.
 
 ### Aggregation and fan-out
 
-The second job is composition. A product page needs the product, its price, its stock, and its reviews, which live in four services. Without a gateway the client makes four round trips over a mobile network; with one it makes a single request and the fan-out happens inside the data center where round trips cost a millisecond rather than a hundred.
+The second job is composition. A product page needs the product, its price, its stock, and its reviews, which live in four services. Without a gateway the client makes four round trips over a mobile network. With one, it makes a single request and the fan-out happens inside the data center where round trips cost a millisecond rather than a hundred.
 
 ```mermaid
 sequenceDiagram
@@ -147,7 +148,7 @@ Note what the gateway does *not* do here: it does not decide what a price means,
 
 One gateway serving every client type ends up serving all of them badly: a mobile app wants few, small, pre-composed payloads, a web app can afford richer and chattier calls, and a partner API wants a stable contract above all. The backend-for-frontend pattern gives each client type its own gateway, owned by the team that owns that client, instead of one shared gateway trying to satisfy all three.
 
-[Backend for frontend](./04-backend-for-frontend.md) is the full treatment: the ownership argument, the shared-edge-plus-BFFs topology, the pros and cons, and the discipline (presentation and composition only, never the only place a business rule lives) that keeps a BFF from turning into an unmaintainable pile of client-specific logic.
+[Backend for frontend](./06-backend-for-frontend.md) is the full treatment: the ownership argument, the shared-edge-plus-BFFs topology, the pros and cons, and the discipline (presentation and composition only, never the only place a business rule lives) that keeps a BFF from turning into an unmaintainable pile of client-specific logic.
 
 ## Service discovery
 
@@ -205,10 +206,12 @@ def stop(self):
 ```
 
 The registry is on the critical path of every lookup, so it has to be more available than the services it serves.
-That makes it a replicated cluster with an elected leader, and the [leader election](../04-distributed-systems/07-leader-election.md) trade-offs apply directly: strongly consistent registries (Consul, etcd, ZooKeeper) refuse writes during a partition rather than serve divergent membership, while AP-leaning ones (Eureka) keep serving a possibly stale list.
 
-For a registry, stale usually beats unavailable. A caller holding a slightly outdated instance list will hit some dead addresses and retry elsewhere; a caller that cannot resolve anything at all fails every request.
-This is the same reasoning that makes [lease-based election](../04-distributed-systems/07-leader-election.md#lease-based-election) the practical registry mechanism: a lease expires on its own, so a partitioned registry node cannot keep a dead instance listed forever.
+That makes it a replicated cluster with an elected leader, and the [leader election](../04-distributed-systems/10-leader-election.md) trade-offs apply directly: strongly consistent registries (Consul, etcd, ZooKeeper) refuse writes during a partition rather than serve divergent membership, while AP-leaning ones (Eureka) keep serving a possibly stale list.
+
+For a registry, stale usually beats unavailable. A caller holding a slightly outdated instance list will hit some dead addresses and retry elsewhere. A caller that cannot resolve anything at all fails every request.
+
+This is the same reasoning that makes [lease-based election](../04-distributed-systems/10-leader-election.md#lease-based-election) the practical registry mechanism. A lease expires on its own, so a partitioned registry node cannot keep a dead instance listed forever.
 
 ### Self-registration vs third-party registration
 
@@ -258,7 +261,7 @@ def instances(self, service_name):
     return list(self._cache[service_name][1])
 ```
 
-The two properties that matter are in the comments. The list is **cached**, so the registry is not on the per-request path; and the cache is **served stale on failure**, so a registry outage degrades routing accuracy instead of stopping traffic.
+The two properties that matter are in the comments. The list is **cached**, so the registry is not on the per-request path. The cache is also **served stale on failure**, so a registry outage degrades routing accuracy instead of stopping traffic.
 
 ### Server-side discovery
 
@@ -285,7 +288,7 @@ The caller's code contains one hostname and no discovery logic at all. Kubernete
 
 ### DNS-based discovery
 
-The simplest real implementation of server-side discovery is the one that already exists everywhere: publish instances as DNS records and let clients resolve the name. Kubernetes headless services and Consul's DNS interface both work this way, and for many systems it is enough.
+The simplest real implementation of server-side discovery is the one that already exists everywhere: publish instances as DNS records and let clients resolve the name (see [DNS](../01-communication/03-dns.md) for how resolution and caching work). Kubernetes headless services and Consul's DNS interface both work this way, and for many systems it is enough.
 
 It is worth being explicit about the limits, because they are the reason dedicated registries exist:
 
@@ -299,13 +302,14 @@ DNS is the right starting point precisely because it needs no new component. Out
 ## Service mesh and sidecar proxies
 
 Everything above can be done with libraries. The reason meshes exist is what happens when the fleet is not homogeneous: discovery, retries with jitter, per-dependency timeouts, circuit breaking, mTLS, and trace propagation now have to be implemented and kept consistent in Java, Go, Python, Node.js, and the two Rust services someone wrote last quarter.
+
 A policy change ("retry budget is now 10%", "mTLS is mandatory") becomes a fleet-wide code migration.
 
 A service mesh moves that logic out of the process and into a proxy deployed next to every service instance.
 
 ### The sidecar pattern
 
-A sidecar proxy runs alongside one service instance and intercepts all of its inbound and outbound traffic. The application makes a plain HTTP call to `localhost`; the sidecar handles discovery, instance selection, encryption, retries, and telemetry.
+A sidecar proxy runs alongside one service instance and intercepts all of its inbound and outbound traffic. The application makes a plain HTTP call to `localhost`, and the sidecar handles discovery, instance selection, encryption, retries, and telemetry.
 
 ```mermaid
 graph LR
@@ -318,7 +322,7 @@ graph LR
     PA -->|"mTLS, retries, timeouts, metrics"| PB
 ```
 
-This is the [sidecar proxy](../02-scalability-and-reliability/06-proxies.md#sidecar-proxy-per-instance) from the proxies document, applied fleet-wide. What it buys, concretely:
+This is the [sidecar proxy](../02-scalability-and-reliability/04-proxies.md#sidecar-proxy-per-instance) from the proxies document, applied fleet-wide. What it buys, concretely:
 
 - **mTLS everywhere without touching application code**: Both proxies hold workload identities issued by the mesh, verify each other, and rotate certificates on a short cycle. The application never handles a key.
 - **Uniform resilience policy**: Timeouts, retries with backoff, outlier detection, and connection pool limits configured once and applied identically to every language.
@@ -358,7 +362,8 @@ graph TB
 - **Control plane**: One logical service that knows the topology, computes the configuration each sidecar needs, issues workload certificates, and pushes updates. It is nowhere near the request path.
 
 This is the same split [Kafka uses between its controller and its brokers](../08-deep-dives/01-kafka.md#control-plane-vs-data-plane), and the reasoning is identical: put the small, consistency-critical state behind a strongly consistent mechanism, and keep the high-volume path free of coordination. The practical consequence is the same too.
-A control plane outage does not stop traffic, because the sidecars keep running their last-known-good configuration; it stops *changes*, so new instances may not get configuration and certificates cannot be rotated. That is a degraded state with a deadline attached, not an immediate outage.
+
+A control plane outage does not stop traffic, because the sidecars keep running their last-known-good configuration. It stops *changes*, so new instances may not get configuration and certificates cannot be rotated. That is a degraded state with a deadline attached, not an immediate outage.
 
 ### What a mesh costs
 
@@ -372,7 +377,8 @@ The honest summary is that a mesh trades N language-specific implementations for
 ## Client-side vs server-side load balancing
 
 Discovery answers *which instances exist*. Load balancing answers *which one gets this request*.
-The algorithms themselves (round robin, least connections, weighted variants, latency-aware choices, and consistent hashing for affinity) are covered in [load balancing](../02-scalability-and-reliability/07-load-balancing.md#load-balancing-algorithms); this section is about where the decision is made, which is an architectural choice with different consequences.
+
+The algorithms themselves (round robin, least connections, weighted variants, latency-aware choices, and consistent hashing for affinity) are covered in [load balancing](../02-scalability-and-reliability/05-load-balancing.md#load-balancing-algorithms). This section is about where the decision is made, which is an architectural choice with different consequences.
 
 ```mermaid
 graph TB
@@ -403,9 +409,10 @@ Three practical points decide most real arguments:
 
 - **A mesh sidecar makes the distinction mostly disappear.** The sidecar is a client-side balancer by topology (it is local to the caller, so there is no extra network hop and no shared bottleneck) and a server-side one by ownership (the platform configures it, the application knows nothing). This is why "client-side vs server-side" is a less sharp question in 2020s architectures than it was in the Ribbon era.
 - **Client-side balancers see a partial picture.** Each caller only knows how backends behaved *for it*, which is enough for least-connections or latency-based choices but produces uneven distribution when callers are few and unequal. A shared balancer sees everything and can distribute globally.
-- **Health checking has to live wherever the decision lives.** A client-side balancer needs its own [passive health checks and outlier ejection](../02-scalability-and-reliability/07-load-balancing.md#health-checks), or it will keep confidently choosing a dead instance from a stale list.
+- **Health checking has to live wherever the decision lives.** A client-side balancer needs its own [passive health checks and outlier ejection](../02-scalability-and-reliability/05-load-balancing.md#health-checks), or it will keep confidently choosing a dead instance from a stale list.
 
 The one case that genuinely still wants explicit client-side balancing is long-lived connections. gRPC and other HTTP/2 clients multiplex many requests over one connection, so a Layer 4 balancer pins every request to whichever backend the connection landed on, and load ends up distributed by connection rather than by request.
+
 Either the client balances per request across a pool of connections, or the path needs a Layer 7 balancer that understands streams.
 
 ## Configuration and secret distribution
@@ -447,7 +454,7 @@ def _on_change(self, key, new_value):
 
 Two disciplines make dynamic configuration safe rather than exciting:
 
-- **Be explicit about what is hot-reloadable.** A page size or a feature flag can change under live traffic. A database connection string, a thread pool size, or a listening port generally cannot be swapped safely mid-flight; treat those as restart-only and say so, rather than discovering it during an incident.
+- **Be explicit about what is hot-reloadable.** A page size or a feature flag can change under live traffic. A database connection string, a thread pool size, or a listening port generally cannot be swapped safely mid-flight. Treat those as restart-only and say so, rather than discovering it during an incident.
 - **Roll configuration changes out like deploys.** A bad value pushed to every instance at once is an outage with no rollback artifact. Stage it, watch the same metrics a deploy watches, and keep the previous value one command away.
 
 The failure mode to design against is the config store becoming a hard dependency at startup. Local defaults plus a cached last-known-good snapshot mean a config store outage prevents *changes* rather than preventing services from booting, which is the same degraded-not-down property a mesh control plane has.
@@ -456,7 +463,7 @@ The failure mode to design against is the config store becoming a hard dependenc
 
 Secrets are configuration with three extra requirements: they must be encrypted at rest and in transit, access to them must be authorized per workload and audited, and they must be rotatable without a coordinated restart.
 
-The mechanism that makes rotation non-disruptive is overlapping validity. There is never a single instant when the old secret stops working and the new one starts; instead, both are valid for a window long enough for every consumer to pick up the new one.
+The mechanism that makes rotation non-disruptive is overlapping validity. There is never a single instant when the old secret stops working and the new one starts. Instead, both are valid for a window long enough for every consumer to pick up the new one.
 
 ```mermaid
 sequenceDiagram
@@ -496,7 +503,7 @@ Beyond rotation mechanics, three properties separate a real secret story from a 
 
 ## Putting it together
 
-The value of the whole layer is easiest to see in one request's path through it. Nothing below is exotic; this is what a request to a mainstream container-platform deployment actually does.
+The value of the whole layer is easiest to see in one request's path through it. Nothing below is exotic. This is what a request to a mainstream container-platform deployment actually does.
 
 ```mermaid
 sequenceDiagram
@@ -582,7 +589,7 @@ graph TD
 - **A single service, or two.** Discovery for two services is a hostname. A mesh here adds two proxies, a control plane, and a new class of outage in exchange for nothing. A plain reverse proxy for TLS termination and auth is still worth having, because certificate handling and token validation are genuinely better done once at the edge.
 - **A homogeneous fleet in one language.** A shared client library gives the same discovery, retry, and breaker behaviour with none of the data-plane cost. Revisit when the second language arrives, not before.
 - **A platform that already provides the piece.** Kubernetes Services plus an ingress controller already cover discovery, server-side load balancing, and edge routing. Adding a separate registry and gateway on top of that duplicates a working mechanism.
-- **A mesh adopted for observability alone.** Distributed tracing is worth having, but instrumenting services with OpenTelemetry is a much smaller commitment than running a data plane. Take the mesh for mTLS, policy, and polyglot uniformity; treat the telemetry as a bonus.
+- **A mesh adopted for observability alone.** Distributed tracing is worth having, but instrumenting services with OpenTelemetry is a much smaller commitment than running a data plane. Take the mesh for mTLS, policy, and polyglot uniformity, and treat the telemetry as a bonus.
 
 The general rule: adopt the piece whose absence is currently causing incidents, and only that piece. Every component here is on the critical path of every request once installed, which is a serious enough property that it should be paid for by a problem you can name.
 
@@ -691,7 +698,7 @@ The distinction that keeps this clean is that configuration says *which* secret,
 - **Name the layer explicitly.** Microservices assume a platform: an entry point, a way to find instances, a way to call them safely, and a way to configure them. Saying "and here is the infrastructure that makes it work" is what separates a design from a box diagram.
 - **A gateway is a reverse proxy that knows the API.** It exists so TLS, auth, quotas, and request IDs are implemented once. A BFF exists because one gateway cannot serve mobile, web, and partner clients well at the same time.
 - **Discovery is about churn, not lookup.** Instances come and go constantly, so the question is how fast the system converges and what happens to callers during a registry outage. Stale-but-serving beats correct-but-unavailable.
-- **Say where the load balancing decision is made, then cite the algorithm separately.** Client-side avoids a hop and scales with callers but needs a client per language; server-side is language-free but is on the path of every request. A mesh sidecar is deliberately both.
+- **Say where the load balancing decision is made, then cite the algorithm separately.** Client-side avoids a hop and scales with callers but needs a client per language. Server-side is language-free but is on the path of every request. A mesh sidecar is deliberately both.
 - **A mesh is a control plane plus a data plane**, the same split Kafka makes between its controller and its brokers. The control plane going down stops changes, not traffic.
 - **Cost the mesh out loud.** Two hops per call, a proxy per instance, and a fleet-wide upgrade path. Justify it with polyglot services or a hard mTLS requirement, or propose a shared client library instead.
 - **Configuration and secrets belong in the same conversation.** A fleet needs values it can change without a redeploy, and rotation works by overlapping validity: every verifier accepts the new version before any signer emits it.

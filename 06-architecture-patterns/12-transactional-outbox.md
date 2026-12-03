@@ -4,20 +4,12 @@ concepts:
   - dual-write-problem
   - outbox-table
   - relay-and-polling-publisher
-  - change-data-capture
   - at-least-once-publishing
   - idempotent-consumers
-  - message-ordering
-  - outbox-retention
 related:
-  - 06-architecture-patterns/09-saga.md
-  - 06-architecture-patterns/08-two-phase-commit.md
-  - 05-messaging-and-processing/02-event-driven-architecture.md
+  - 06-architecture-patterns/11-saga.md
   - 05-messaging-and-processing/03-change-data-capture.md
-  - 02-scalability-and-reliability/03-reliability.md
   - 05-messaging-and-processing/01-messaging-patterns.md
-  - 04-distributed-systems/02-database-replication.md
-  - 08-deep-dives/02-postgres.md
 ---
 
 # Transactional outbox
@@ -29,7 +21,7 @@ Instead of writing to the database and then publishing to a broker, the service 
 1. Write the business change and the outgoing event into the same database, in the same local transaction
 2. Let a separate relay read committed events out of that database and publish them
 
-That single move replaces a distributed atomicity problem with a local transaction plus a retryable delivery problem — which is the entire trick. Unlike [two-phase commit](./08-two-phase-commit.md) it needs no coordinator, no prepare phase, and no participant ever blocks.
+That single move replaces a distributed atomicity problem with a local transaction plus a retryable delivery problem. That is the entire trick. Unlike [two-phase commit](./10-two-phase-commit.md) it needs no coordinator, no prepare phase, and no participant ever blocks.
 
 ## The dual-write problem
 
@@ -38,7 +30,7 @@ Two writes to two systems cannot be made atomic by ordering them. Whichever orde
 - **Database first, then publish**: The order exists and no consumer ever hears about it. Payment is never taken, inventory is never reserved, and nothing in the system knows anything is wrong
 - **Publish first, then database**: Consumers react to an order that was never committed. Stock is reserved for a phantom order, and a customer is emailed about a purchase that does not exist
 
-Retrying does not close the gap either; it just moves it. A retry loop around the publish still fails if the process dies, and wrapping the publish in a `try/finally` cannot survive a machine losing power.
+Retrying does not close the gap either. It just moves it. A retry loop around the publish still fails if the process dies, and wrapping the publish in a `try/finally` cannot survive a machine losing power.
 
 ```mermaid
 sequenceDiagram
@@ -70,8 +62,8 @@ sequenceDiagram
 
 The failure modes the pattern is designed for:
 
-- **Broker unavailable or slow**: The business transaction still commits; the event waits in the outbox
-- **Process crash between the two writes**: Impossible by construction — there is only one write
+- **Broker unavailable or slow**: The business transaction still commits, and the event waits in the outbox
+- **Process crash between the two writes**: Impossible by construction, because there is only one write
 - **Network timeout on publish**: The relay cannot tell whether the broker got the message, so it republishes. This is why the guarantee is at-least-once, not exactly-once
 - **Database rollback**: The event row rolls back with the business change, so no event is ever emitted for work that did not happen
 
@@ -120,7 +112,7 @@ BEGIN;
 COMMIT;   -- both rows, or neither
 ```
 
-The service never touches the broker. That is the point: publishing is no longer part of the business transaction's failure surface, and the request returns as soon as the local commit is durable. If the transaction rolls back for any reason — a constraint violation, a deadlock, a crash mid-statement — the event row disappears with the business row, so no consumer can ever hear about work that did not happen.
+The service never touches the broker. That is the point: publishing is no longer part of the business transaction's failure surface, and the request returns as soon as the local commit is durable. If the transaction rolls back for any reason (a constraint violation, a deadlock, a crash mid-statement), the event row disappears with the business row, so no consumer can ever hear about work that did not happen.
 
 ### Step 3: the relay
 
@@ -152,7 +144,7 @@ flowchart TD
 Three points on that loop are where implementations go wrong:
 
 - **Claiming must lock.** Two relay instances running the same `SELECT ... WHERE status = 'PENDING'` publish the same rows. Locking the batch as it is read is what makes horizontal scaling safe, and `SKIP LOCKED` is what keeps the instances from serializing behind each other instead of working disjoint batches
-- **Publish first, mark second — deliberately, not incidentally.** Marking the row before publishing would lose the event if the publish never happened; publishing first can only duplicate it. That choice is what makes the guarantee at-least-once rather than at-most-once, and the lifecycle diagram below traces the gap it leaves open
+- **Publish first, mark second, deliberately and not incidentally.** Marking the row before publishing would lose the event if the publish never happened. Publishing first can only duplicate it. That choice is what makes the guarantee at-least-once rather than at-most-once, and the lifecycle diagram below traces the gap it leaves open
 - **A failed publish reschedules the row rather than blocking the batch.** Pushing `next_attempt_at` forward by an exponentially growing, jittered interval leaves the row claimable later without stalling everything behind it
 
 ```sql
@@ -165,9 +157,9 @@ SELECT id, aggregate_id, event_type, event_data, retry_count
    FOR UPDATE SKIP LOCKED;
 ```
 
-Each published message carries the outbox row's ID as an `event-id` header and the `aggregate_id` as the broker message key. The ID is what lets consumers deduplicate, and it is stable across every republication of the same row; the key is what preserves per-aggregate ordering. Routing from event type to topic is a plain lookup table kept in the relay, so services never hard-code broker topology.
+Each published message carries the outbox row's ID as an `event-id` header and the `aggregate_id` as the broker message key. The ID is what lets consumers deduplicate, and it is stable across every republication of the same row. The key is what preserves per-aggregate ordering. Routing from event type to topic is a plain lookup table kept in the relay, so services never hard-code broker topology.
 
-The backoff and jitter rationale — why retries without jitter synchronize, why retry budgets exist — is covered in [Resilience](../02-scalability-and-reliability/10-resilience.md). A `FAILED` row is the outbox's equivalent of a [dead-letter queue](../05-messaging-and-processing/01-messaging-patterns.md#dead-letter-queue-dlq) entry: alert on it, inspect it, and replay it by resetting `status` to `PENDING`.
+The backoff and jitter rationale (why retries without jitter synchronize, why retry budgets exist) is covered in [Resilience](../02-scalability-and-reliability/10-resilience.md). A `FAILED` row is the outbox's equivalent of a [dead-letter queue](../05-messaging-and-processing/01-messaging-patterns.md#dead-letter-queue-dlq) entry: alert on it, inspect it, and replay it by resetting `status` to `PENDING`.
 
 ### Outbox row lifecycle
 
@@ -187,14 +179,15 @@ stateDiagram-v2
     end note
 ```
 
-The note is the whole reliability story in one sentence: the relay's two actions (publish, mark) are themselves a dual write, and the pattern resolves it by choosing the safe side — duplicate delivery rather than lost delivery.
+The note is the whole reliability story in one sentence: the relay's two actions (publish, mark) are themselves a dual write, and the pattern resolves it by choosing the safe side: duplicate delivery rather than lost delivery.
 
 ## Delivery semantics: at-least-once, not exactly-once
 
 The outbox guarantees an event is published **at least once** for every committed business change, and never published for one that rolled back.
-It does not give exactly-once delivery, and no distributed system does — this is the same conclusion reached in [Reliability](../02-scalability-and-reliability/03-reliability.md#deduplication-and-exactly-once) and [Messaging patterns](../05-messaging-and-processing/01-messaging-patterns.md#delivery-semantics).
 
-What you can build on top is **effectively-once processing**: at-least-once delivery plus idempotent consumers. The outbox makes this easy because it hands every event a stable identity — the outbox row ID — that survives republication.
+It does not give exactly-once delivery, and no distributed system does. This is the same conclusion reached in [Reliability](../02-scalability-and-reliability/09-reliability.md#deduplication-and-exactly-once) and [Messaging patterns](../05-messaging-and-processing/01-messaging-patterns.md#delivery-semantics).
+
+What you can build on top is **effectively-once processing**: at-least-once delivery plus idempotent consumers. The outbox makes this easy because it hands every event a stable identity (the outbox row ID) that survives republication.
 
 The consumer-side mirror is the **inbox**: the consumer records processed event IDs in its own database, inside the same transaction as the side effect it performs, and skips IDs it has already seen.
 
@@ -215,9 +208,9 @@ def handle(self, message):
         self.reserve_stock(tx, message.value)
 ```
 
-The dedup row and the side effect share one transaction, and that is the entire correctness argument. Recording the event ID in a separate transaction — before the work, or after it — reintroduces a dual write on the consumer side: crash in the gap and the event is either processed twice or marked done without being processed at all.
+The dedup row and the side effect share one transaction, and that is the entire correctness argument. Recording the event ID in a separate transaction, before the work or after it, reintroduces a dual write on the consumer side. Crash in the gap and the event is either processed twice or marked done without being processed at all.
 
-Claiming "exactly-once" in an interview is a trap; claiming "at-least-once publishing plus an idempotent consumer, which is effectively-once" is the answer.
+Claiming "exactly-once" in an interview is a trap. Claiming "at-least-once publishing plus an idempotent consumer, which is effectively-once" is the answer.
 
 ## Ordering
 
@@ -235,14 +228,14 @@ If total ordering genuinely matters, run a single relay instance (elected, not m
 
 The outbox is a queue that lives in your OLTP database, so it must not grow forever:
 
-- **Delete or archive `PROCESSED` rows** on a schedule — hours to days of retention is typical, enough to debug an incident and no more
+- **Delete or archive `PROCESSED` rows** on a schedule. Hours to days of retention is typical, enough to debug an incident and no more
 - **Prefer deleting in batches** over one large `DELETE`, which holds locks and bloats the table
-- **Watch for bloat**, especially in PostgreSQL, where every update to a row (marking it processed) writes a new tuple version and the dead versions must be vacuumed. A high-churn outbox table is a classic autovacuum hot spot — see [PostgreSQL internals](../08-deep-dives/02-postgres.md#vacuum)
+- **Watch for bloat**, especially in PostgreSQL, where every update to a row (marking it processed) writes a new tuple version and the dead versions must be vacuumed. A high-churn outbox table is a classic autovacuum hot spot. See [PostgreSQL internals](../08-deep-dives/02-postgres.md#vacuum)
 - **Alert on the age of the oldest `PENDING` row.** It is the single best health metric for the pattern: it rises the moment the relay or the broker stops working, long before anyone notices missing events downstream
 
 ## Alternative: change data capture
 
-Instead of polling the outbox table, tail the database's replication log and publish rows as the log reports them. [Change data capture](../05-messaging-and-processing/03-change-data-capture.md) is the full treatment of this mechanism as its own pattern — it is not specific to the outbox, and is also used for cache invalidation, search-index sync, and warehouse feeds. What follows here is only how it applies to publishing outbox rows.
+Instead of polling the outbox table, tail the database's replication log and publish rows as the log reports them. [Change data capture](../05-messaging-and-processing/03-change-data-capture.md) is the full treatment of this mechanism as its own pattern. It is not specific to the outbox, and is also used for cache invalidation, search-index sync, and warehouse feeds. What follows here is only how it applies to publishing outbox rows.
 
 The relay's polling loop is replaced by a subscription to the log: an insert into `outbox_events` shows up as a change record, the connector publishes it, and the connector's own stream offset advances.
 
@@ -267,20 +260,22 @@ sequenceDiagram
     Connector->>Log: Commit offset
 ```
 
-The ordering note is the same trade the polling relay makes, in a different place: the offset is the connector's equivalent of marking the row processed, and it is advanced after the broker acknowledges, never before. A crash in that gap replays the last events — at-least-once again, and the reason the consumer-side inbox is required either way.
+The ordering note is the same trade the polling relay makes, in a different place: the offset is the connector's equivalent of marking the row processed, and it is advanced after the broker acknowledges, never before. A crash in that gap replays the last events. That is at-least-once again, and the reason the consumer-side inbox is required either way.
 
-CDC works because the replication log is a durable, ordered record of committed changes — the same log the database already ships to its replicas ([database replication](../04-distributed-systems/02-database-replication.md)).
-In PostgreSQL that is the WAL read through logical decoding on a replication slot ([PostgreSQL internals](../08-deep-dives/02-postgres.md#wal)); in MySQL it is the row-format binlog.
+CDC works because the replication log is a durable, ordered record of committed changes: the same log the database already ships to its replicas ([database replication](../04-distributed-systems/02-database-replication.md)).
+
+In PostgreSQL that is the WAL read through logical decoding on a replication slot ([PostgreSQL internals](../08-deep-dives/02-postgres.md#wal)). In MySQL it is the row-format binlog.
+
 Debezium is the common off-the-shelf implementation, and its outbox event router exists specifically for this pattern.
 
 One consequence specific to the outbox use case: nothing needs to be written back. Progress is the stream offset, not a row update, which is why CDC avoids the update churn and vacuum pressure that polling creates. Some implementations go further and delete the outbox row in the same transaction that inserts it: the insert is still in the log, so the event is captured while the table stays empty.
 
-The general operational cost of running CDC — slot retention, connector failover, schema evolution, monitoring lag — is covered in [change data capture](../05-messaging-and-processing/03-change-data-capture.md#operational-concerns); the short version is that an abandoned replication slot makes the database retain WAL indefinitely and can fill the primary's disk, a real outage mode rather than a theoretical one.
+The general operational cost of running CDC (slot retention, connector failover, schema evolution, monitoring lag) is covered in [change data capture](../05-messaging-and-processing/03-change-data-capture.md#operational-concerns). The short version is that an abandoned replication slot makes the database retain WAL indefinitely and can fill the primary's disk, a real outage mode rather than a theoretical one.
 
 | Aspect                | Polling relay                                      | Change data capture                                    |
 | --------------------- | -------------------------------------------------- | ------------------------------------------------------ |
 | Latency               | Poll interval (typically 100ms to a few seconds)   | Near real-time                                         |
-| Database load         | Repeated queries plus an update per row            | Log reading only; no extra queries or updates          |
+| Database load         | Repeated queries plus an update per row            | Log reading only, no extra queries or updates          |
 | Ordering              | Per batch, weakened by parallel relays and retries | Commit order from the log                              |
 | Operational cost      | Just your code                                     | A connector to run, plus slot and retention monitoring |
 | Portability           | Any database                                       | Database-specific (WAL, binlog, oplog)                 |
@@ -293,10 +288,10 @@ Start with polling. Move to CDC when publish latency or the update churn on the 
 **Pros:**
 
 - **No lost events**: An event exists for every committed change, and for no uncommitted one
-- **No distributed transaction**: One local commit, no coordinator, no prepare phase, no participant ever blocked — contrast [2PC](./08-two-phase-commit.md)
-- **Broker outages are absorbed**: The business path keeps working; the backlog drains when the broker returns
+- **No distributed transaction**: One local commit, no coordinator, no prepare phase, no participant ever blocked. Contrast with [2PC](./10-two-phase-commit.md)
+- **Broker outages are absorbed**: The business path keeps working, and the backlog drains when the broker returns
 - **Fast writes**: The request path does not wait on a network call to the broker
-- **Clean separation**: Business logic writes rows; delivery concerns live entirely in the relay
+- **Clean separation**: Business logic writes rows, and delivery concerns live entirely in the relay
 
 **Cons:**
 
@@ -310,11 +305,11 @@ Start with polling. Move to CDC when publish latency or the update churn on the 
 
 The three patterns in this group answer the same question at different scopes:
 
-- **[2PC](./08-two-phase-commit.md)** makes N participants atomic, and pays for it with blocking and coupled availability
-- **[Saga](./09-saga.md)** gives up atomicity across services and repairs failures with compensating transactions
+- **[2PC](./10-two-phase-commit.md)** makes N participants atomic, and pays for it with blocking and coupled availability
+- **[Saga](./11-saga.md)** gives up atomicity across services and repairs failures with compensating transactions
 - **Transactional outbox** does not span services at all. It makes *one* service's state change and its outgoing message atomic, which is the building block the other two need
 
-A saga is built out of outboxes: every saga step must commit its local change and emit the message that drives the next step or the compensation, and the outbox is how that is done. Conversely, an outbox alone coordinates nothing — it guarantees the message goes out, not that anyone acts on it correctly.
+A saga is built out of outboxes: every saga step must commit its local change and emit the message that drives the next step or the compensation, and the outbox is how that is done. Conversely, an outbox alone coordinates nothing. It guarantees the message goes out, not that anyone acts on it correctly.
 
 ## When to use the transactional outbox
 
@@ -328,7 +323,7 @@ A saga is built out of outboxes: every saga step must commit its local change an
 ### Consider alternatives when
 
 - **Nothing consumes the events**: Do not build an event pipeline for a system with no subscribers
-- **Sub-millisecond publish latency is required**: Even CDC adds a hop; a direct publish with accepted loss may be the right trade for telemetry-grade data
+- **Sub-millisecond publish latency is required**: Even CDC adds a hop, so a direct publish with accepted loss may be the right trade for telemetry-grade data
 - **The consumer is inside the same transaction boundary**: If the work can be done in the same local transaction, do that instead
 - **The message is not derived from a state change**: A pure command with no accompanying database write has no dual write to solve
 
@@ -378,7 +373,7 @@ An outbox table that is never pruned degrades the database it lives in, and a re
 - Describe the mechanism in one sentence: the event is written into the same transaction as the business change, and a separate relay publishes it.
 - Be precise about the guarantee: at-least-once publishing, never exactly-once, because the relay can crash between the broker ack and marking the row.
 - Follow it with the consumer side: idempotent consumers or an inbox table keyed by the outbox event ID, which together give effectively-once.
-- Offer both relay implementations and the trade: polling is simple and portable; CDC is lower latency and lower churn, at the cost of running a connector and monitoring the replication slot.
+- Offer both relay implementations and the trade: polling is simple and portable, while CDC is lower latency and lower churn, at the cost of running a connector and monitoring the replication slot.
 - Mention ordering honestly: per-aggregate ordering via the message key is achievable, global ordering is not worth the throughput ceiling.
 - Do not forget operations: retention, pruning, and alerting on the oldest pending row.
 

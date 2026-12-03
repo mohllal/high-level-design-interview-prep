@@ -2,23 +2,17 @@
 title: "Event sourcing"
 concepts:
   - event-store
-  - event-stream
   - aggregates
   - projections-and-read-models
-  - optimistic-concurrency-control
+  - optimistic-concurrency-on-append
   - snapshotting
   - event-schema-evolution
-  - temporal-queries
   - crypto-shredding
 related:
+  - 06-architecture-patterns/09-cqrs.md
+  - 06-architecture-patterns/12-transactional-outbox.md
   - 05-messaging-and-processing/02-event-driven-architecture.md
-  - 06-architecture-patterns/09-saga.md
-  - 06-architecture-patterns/10-transactional-outbox.md
-  - 06-architecture-patterns/07-cqrs.md
-  - 04-distributed-systems/06-concurrency-control.md
-  - 04-distributed-systems/05-cap-and-pacelc-theorems.md
-  - 05-messaging-and-processing/01-messaging-patterns.md
-  - 08-deep-dives/01-kafka.md
+  - 04-distributed-systems/09-concurrency-control.md
 ---
 
 # Event sourcing
@@ -27,7 +21,7 @@ Event sourcing changes what the database holds. Instead of storing the current s
 
 Current state is not stored at all: it is derived by replaying the events. The history is not an audit log kept alongside the truth, it *is* the truth.
 
-This document owns the mechanics of that idea for this folder. [Event-Driven Architecture](../05-messaging-and-processing/02-event-driven-architecture.md) covers events as a communication style, and [CQRS](./07-cqrs.md) covers the read/write split that event sourcing almost always ends up needing.
+This document owns the mechanics of that idea for this folder. [Event-Driven Architecture](../05-messaging-and-processing/02-event-driven-architecture.md) covers events as a communication style, and [CQRS](./09-cqrs.md) covers the read/write split that event sourcing almost always ends up needing.
 
 ## Core concept
 
@@ -57,7 +51,7 @@ Key principles:
 - **State is derived**: Any view of the data is a fold over the events, and can be thrown away and rebuilt.
 - **Events are business facts**: Named in the past tense, they record what happened and why, not which rows changed.
 
-The last point is what separates event sourcing from a change-data-capture feed or a database audit table. A CDC stream tells you a column went from `PENDING` to `CANCELLED`; an event tells you the customer cancelled the order and gives you the reason. Only the second one survives a refactor of the schema.
+The last point is what separates event sourcing from a change-data-capture feed or a database audit table. A CDC stream tells you a column went from `PENDING` to `CANCELLED`. An event tells you the customer cancelled the order and gives you the reason. Only the second one survives a refactor of the schema.
 
 ## Architecture components
 
@@ -101,21 +95,21 @@ graph TD
     STREAM2 --> GLOBAL
 ```
 
-Reads of a single aggregate go by stream ID and use the per-stream version; projections read the global log and track a position in it. Those are two different access patterns, and an event store is expected to serve both.
+Reads of a single aggregate go by stream ID and use the per-stream version. Projections read the global log and track a position in it. Those are two different access patterns, and an event store is expected to serve both.
 
 ### Event store
 
 Whatever the underlying database, an event store exposes three operations. That interface, not the storage engine, is what the rest of the pattern is built on:
 
-| Operation                                     | Called by         | Contract                                                                                           |
-| --------------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------- |
-| `append(stream_id, expected_version, events)` | The write path    | Rejects the append if the stream has moved past `expected_version`; assigns each event its version |
-| `read_stream(stream_id, from_version)`        | Aggregate loading | Returns one aggregate's events in per-stream version order                                         |
-| `read_all(from_position)`                     | Projections       | Returns the global log from a position; that position is the projection's checkpoint               |
+| Operation                                     | Called by         | Contract                                                                                                |
+| --------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------- |
+| `append(stream_id, expected_version, events)` | The write path    | Rejects the append if the stream has moved past `expected_version`, then assigns each event its version |
+| `read_stream(stream_id, from_version)`        | Aggregate loading | Returns one aggregate's events in per-stream version order                                              |
+| `read_all(from_position)`                     | Projections       | Returns the global log from a position, which is the projection's checkpoint                            |
 
-Every event carries the same envelope regardless of type: an event ID, the stream (aggregate) ID it belongs to, its type, its version within the stream, a timestamp, the domain payload, and a metadata block. Keep correlation and causation IDs in the metadata rather than the payload — they describe how the event came to be written, not what happened in the domain, and mixing the two makes the payload a moving target for consumers.
+Every event carries the same envelope regardless of type: an event ID, the stream (aggregate) ID it belongs to, its type, its version within the stream, a timestamp, the domain payload, and a metadata block. Keep correlation and causation IDs in the metadata rather than the payload. They describe how the event came to be written, not what happened in the domain, and mixing the two makes the payload a moving target for consumers.
 
-The **optimistic concurrency check on append is the entire write-side consistency mechanism**, and it is why an aggregate is a consistency boundary rather than a convention. The caller states the version it read; a concurrent writer that got there first invalidates it.
+The **optimistic concurrency check on append is the entire write-side consistency mechanism**, and it is why an aggregate is a consistency boundary rather than a convention. The caller states the version it read, and a concurrent writer that got there first invalidates it.
 
 ```mermaid
 sequenceDiagram
@@ -138,7 +132,7 @@ sequenceDiagram
     Note over B,Store: B reloads at version 8 and revalidates.<br/>The balance it checked may no longer allow the withdrawal.
 ```
 
-The retry is not a formality: the loser must re-run the command's validation against the new state, not just re-append its already-computed event. If it blindly reappends, the invariant it checked ("balance covers this withdrawal") was checked against state that no longer exists. See [database concurrency control](../04-distributed-systems/06-concurrency-control.md#inside-a-database) for the general form of this technique.
+The retry is not a formality: the loser must re-run the command's validation against the new state, not just re-append its already-computed event. If it blindly reappends, the invariant it checked ("balance covers this withdrawal") was checked against state that no longer exists. See [database concurrency control](../04-distributed-systems/09-concurrency-control.md#inside-a-database) for the general form of this technique.
 
 ### Aggregates
 
@@ -171,15 +165,15 @@ class BankAccount(Aggregate):
 
 `raise_event` does two things the aggregate depends on: it applies the event immediately (so a second command in the same request sees the updated balance) and it appends the event to an uncommitted list that the repository later hands to the store.
 
-Loading and saving an aggregate is then mechanical. A repository replays the stream into a fresh instance, and on save it appends the uncommitted events with `expected_version` set to the version it loaded at — current version minus the number of uncommitted events — which is what wires the aggregate into the store's concurrency check.
+Loading and saving an aggregate is then mechanical. A repository replays the stream into a fresh instance, and on save it appends the uncommitted events with `expected_version` set to the version it loaded at (current version minus the number of uncommitted events). That is what wires the aggregate into the store's concurrency check.
 
 Three rules keep this correct, and breaking any of them is the usual source of bugs:
 
-- **Validation happens in the command half, never in the event half.** An event is a fact that already happened; refusing to apply it during replay would make history unreplayable, and a rule tightened next year would retroactively invalidate streams that were legal when written.
+- **Validation happens in the command half, never in the event half.** An event is a fact that already happened. Refusing to apply it during replay would make history unreplayable, and a rule tightened next year would retroactively invalidate streams that were legal when written.
 - **Event handlers must be deterministic and side-effect free.** No clock reads, no random values, no calls to other services. If the event needs a timestamp or a generated ID, it is computed once at emit time and stored in the payload.
 - **Unknown event types must be tolerated, not fatal.** During a rolling deploy, older instances will replay streams containing events only the new code understands.
 
-Note what the event carries: `MoneyWithdrawn` holds the amount, not the resulting balance. Storing derived values in an event freezes yesterday's calculation into permanent history; the moment the rule changes, replay produces numbers that no version of the code would compute today.
+Note what the event carries: `MoneyWithdrawn` holds the amount, not the resulting balance. Storing derived values in an event freezes yesterday's calculation into permanent history. The moment the rule changes, replay produces numbers that no version of the code would compute today.
 
 ### Projections
 
@@ -204,7 +198,7 @@ class AccountBalanceProjection:
         self.last_applied[event.aggregate_id] = event.version
 ```
 
-The guard matters because the delivery path is at-least-once and the fold is not idempotent on its own: applying a `MoneyWithdrawn` twice silently loses money. A projection whose writes are naturally idempotent — an upsert of a whole document keyed by ID — does not need the version check, and is the easier shape to build when you have the choice.
+The guard matters because the delivery path is at-least-once and the fold is not idempotent on its own: applying a `MoneyWithdrawn` twice silently loses money. A projection whose writes are naturally idempotent (an upsert of a whole document keyed by ID) does not need the version check, and is the easier shape to build when you have the choice.
 
 A projector runs that handler over the global log, driven by a component that owns the position it has reached:
 
@@ -270,23 +264,23 @@ The same procedure creates views that did not exist when the events were written
 Event sourcing gives strong consistency on the write side and eventual consistency on the read side, and the boundary between them is the event store append:
 
 - **Within one aggregate**, the version check serializes writes. The invariants an aggregate enforces (a balance cannot go negative) hold absolutely.
-- **Across aggregates**, there is no transaction. Two aggregates that must both change belong either in the same aggregate, or in a [Saga](./09-saga.md).
+- **Across aggregates**, there is no transaction. Two aggregates that must both change belong either in the same aggregate, or in a [Saga](./11-saga.md).
 - **Between the store and any read model**, there is a lag. Every query answers with a view that is correct as of some earlier position in the log.
 
-That is a deliberate PACELC "else, latency over consistency" position: even with no partition, the read path trades freshness for speed and independent scaling. [CAP and PACELC](../04-distributed-systems/05-cap-and-pacelc-theorems.md) covers why this cannot be optimized away, and [CQRS](./07-cqrs.md) covers the strategies for making the lag tolerable in a user interface.
+That is a deliberate PACELC "else, latency over consistency" position: even with no partition, the read path trades freshness for speed and independent scaling. [CAP and PACELC](../04-distributed-systems/06-cap-and-pacelc.md) covers why this cannot be optimized away, and [CQRS](./09-cqrs.md) covers the strategies for making the lag tolerable in a user interface.
 
 ### Publishing events outside the service
 
-An event store is not a message broker. Appending an event makes it durable inside the service; it does not deliver it to anyone else, and a service that appends and then publishes to a broker as a second step has a classic dual write.
+An event store is not a message broker. Appending an event makes it durable inside the service. It does not deliver it to anyone else, and a service that appends and then publishes to a broker as a second step has a classic dual write.
 
 The reliable options are the same ones any service has:
 
-- Treat the event store's own stream as the outbox and have a relay publish from it, tracking a checkpoint. This is the [Transactional Outbox](./10-transactional-outbox.md) with the outbox table already built in.
+- Treat the event store's own stream as the outbox and have a relay publish from it, tracking a checkpoint. This is the [Transactional Outbox](./12-transactional-outbox.md) with the outbox table already built in.
 - Use a log-structured broker as the transport for the published stream, so downstream consumers get retention, replay, and per-key ordering for free. See [Kafka Architecture](../08-deep-dives/01-kafka.md).
 
 In both cases delivery is at-least-once, so external consumers need to be idempotent exactly as they would for any other event feed. See [messaging patterns](../05-messaging-and-processing/01-messaging-patterns.md).
 
-Publish a deliberately chosen **integration event**, not the internal domain event. Internal events are shaped by the aggregate's invariants and change whenever the domain model does; making them the public contract couples every consumer to your refactors.
+Publish a deliberately chosen **integration event**, not the internal domain event. Internal events are shaped by the aggregate's invariants and change whenever the domain model does. Making them the public contract couples every consumer to your refactors.
 
 ## Benefits and challenges
 
@@ -304,14 +298,14 @@ Publish a deliberately chosen **integration event**, not the internal domain eve
 - **Replay cost grows with stream length**: Long-lived aggregates need snapshots to stay fast.
 - **Storage grows monotonically**: Nothing is ever deleted, which needs an archival strategy.
 - **Eventual consistency on reads**: The UI has to be designed for it, not patched afterward.
-- **Deletion is genuinely hard**: "Erase this person's data" conflicts with an immutable log; see below.
+- **Deletion is genuinely hard**: "Erase this person's data" conflicts with an immutable log. See below.
 - **Unfamiliarity**: It is the pattern most likely to be misapplied, and the cost of getting the aggregate boundaries wrong is high.
 
 Temporal queries fall out of replay almost for free: load the aggregate exactly as the write path does, but stop folding at the first event past the cutoff. Because the stream is stored in version order and versions are assigned at append time, the fold can exit early rather than filtering the whole stream.
 
 Two details make the difference between a correct temporal query and a plausible-looking wrong one:
 
-- **Cut on version where you can, on timestamp only where you must.** Version is the store's own ordering; a timestamp is a value written by a machine whose clock may have drifted, so two events can carry timestamps out of order with their versions.
+- **Cut on version where you can, on timestamp only where you must.** Version is the store's own ordering. A timestamp is a value written by a machine whose clock may have drifted, so two events can carry timestamps out of order with their versions (see [clocks and ordering](../04-distributed-systems/07-clocks-and-ordering.md)).
 - **A snapshot may only be used if it sits at or before the cutoff.** Starting from a snapshot taken after the target point restores state that includes events the query is supposed to exclude.
 
 The same replay-to-a-point mechanism answers "what did the system believe when it made this decision?", which is usually the question being asked when someone requests a temporal query.
@@ -330,14 +324,14 @@ graph LR
     LOAD --> STATE[Current state @ v107]
 ```
 
-Loading with snapshots is a two-step read: fetch the latest snapshot at or below the version you want, set the aggregate's state and version from it, then read only `from_version = snapshot.version` onward. Everything else about the aggregate is unchanged, which is the point — snapshotting is a repository concern that the domain model never sees.
+Loading with snapshots is a two-step read: fetch the latest snapshot at or below the version you want, set the aggregate's state and version from it, then read only `from_version = snapshot.version` onward. Everything else about the aggregate is unchanged, which is the point. Snapshotting is a repository concern that the domain model never sees.
 
 Guidelines:
 
 - Snapshot on a fixed interval (every 100 to 500 events is a common range) and tune it against measured load time.
 - **Write the snapshot only after the events are durably appended**, never before. A snapshot ahead of the log describes state that does not exist, and every subsequent load will replay the wrong suffix on top of it.
 - Store snapshots separately from events. A snapshot is a cache, and it must be safe to delete every one of them.
-- Version the snapshot format. When the aggregate's internal shape changes, old snapshots are discarded and rebuilt from events; they are never upcast. The events are the only thing with a compatibility obligation.
+- Version the snapshot format. When the aggregate's internal shape changes, old snapshots are discarded and rebuilt from events. They are never upcast. The events are the only thing with a compatibility obligation.
 - Snapshots are an optimization only. If loading from events is not slow, do not add them.
 
 ### Stream archival
@@ -378,7 +372,7 @@ def upcast(event: Event) -> Event:
 
 There are two such boundaries, and forgetting the projector is the common mistake: the aggregate repository upcasts as it replays a stream, and the projector upcasts as it reads the global log. Putting version checks inside `_handle_event` instead spreads compatibility logic across every aggregate and every projection, and makes all of them harder to change.
 
-Upcasters accumulate — a chain of them eventually runs v1 to v2 to v3 on every read. That cost is real but bounded, and it is still cheaper than the alternative, which does not exist: there is no migration that can rewrite the history.
+Upcasters accumulate, and a chain of them eventually runs v1 to v2 to v3 on every read. That cost is real but bounded, and it is still cheaper than the alternative, which does not exist: there is no migration that can rewrite the history.
 
 ## Deleting data from an immutable log
 
@@ -397,8 +391,8 @@ Decide this before the first event is written. Retrofitting deletion onto a log 
 Use it when:
 
 - **History is part of the domain.** Ledgers, trading, insurance claims, medical records, order lifecycles: systems where "how did we get here" is a question the business actually asks.
-- **Audit is a hard requirement.** A derived audit table can drift from the data it describes; an event log cannot, because it is the data.
-- **Multiple read models are needed over the same facts.** The pattern pairs naturally with [CQRS](./07-cqrs.md).
+- **Audit is a hard requirement.** A derived audit table can drift from the data it describes. An event log cannot, because it is the data.
+- **Multiple read models are needed over the same facts.** The pattern pairs naturally with [CQRS](./09-cqrs.md).
 - **Temporal or retroactive analysis matters.** Reconstructing past state, or answering new questions over old data.
 
 Consider alternatives when:
@@ -414,7 +408,7 @@ A common and sensible middle ground is to event-source the one or two aggregates
 
 ### Events named as commands
 
-An event type of `WithdrawMoney` is an instruction, and an instruction can be refused. Once it is in the store it is a fact that must be replayable forever, so it has to be named for what happened: `MoneyWithdrawn`. The name is not cosmetic — an imperative name is a reliable sign that validation logic has leaked into the event handler, because someone eventually asks what happens when the stored "request" would now be rejected.
+An event type of `WithdrawMoney` is an instruction, and an instruction can be refused. Once it is in the store it is a fact that must be replayable forever, so it has to be named for what happened: `MoneyWithdrawn`. The name is not cosmetic. An imperative name is a reliable sign that validation logic has leaked into the event handler, because someone eventually asks what happens when the stored "request" would now be rejected.
 
 ### Kitchen-sink events
 
@@ -436,7 +430,7 @@ Oversized events are worse here than in a plain messaging system, because the pa
 
 ### Querying the event store directly
 
-Answering "show me this customer's orders" by scanning the global log is a full table scan of the entire history of the system, and it gets slower every day the system runs. The log is built for two access patterns only: read one stream by ID, and read the global log forward from a position. Every other question belongs to a projection built for it — and if no projection answers it, the fix is to add one and replay, not to scan.
+Answering "show me this customer's orders" by scanning the global log is a full table scan of the entire history of the system, and it gets slower every day the system runs. The log is built for two access patterns only: read one stream by ID, and read the global log forward from a position. Every other question belongs to a projection built for it. If no projection answers it, the fix is to add one and replay, not to scan.
 
 ### Aggregates sized by database table
 
@@ -444,12 +438,12 @@ Choosing aggregate boundaries by mirroring the tables of a relational design pro
 
 ## Interview talking points
 
-- Say what is authoritative: the event log. Current state is a fold over that log — always reconstructible, never a second source of truth. A snapshot is a performance shortcut for replay, not an alternative record.
-- Schema evolution can only ever add: events already committed cannot be edited, so changes are additive fields, upcasting, or a new event type — never a migration that rewrites history.
+- Say what is authoritative: the event log. Current state is a fold over that log, always reconstructible and never a second source of truth. A snapshot is a performance shortcut for replay, not an alternative record.
+- Schema evolution can only ever add: events already committed cannot be edited, so changes are additive fields, upcasting, or a new event type. Never a migration that rewrites history.
 - Name the consistency boundary explicitly: an aggregate is where strong, synchronous consistency ends. Anything that spans aggregates is eventually consistent and needs a saga or process manager, not a bigger aggregate.
-- Raise deleting data from an immutable log before being asked — GDPR-style erasure needs a real strategy decided up front (crypto-shredding, or keeping PII out of events entirely), because "just delete the row" does not exist here.
-- Distinguish this from event-carried state transfer and from CDC/audit tables: those record that something changed for other systems to react to; here, the events themselves are the entire state, with nothing else stored.
-- Event sourcing and CQRS are independent decisions that happen to pair well — don't reach for one just because the other is already in place, and say why they compose (an event stream cannot answer a query without a projection).
+- Raise deleting data from an immutable log before being asked. GDPR-style erasure needs a real strategy decided up front (crypto-shredding, or keeping PII out of events entirely), because "just delete the row" does not exist here.
+- Distinguish this from event-carried state transfer and from CDC/audit tables: those record that something changed for other systems to react to. Here, the events themselves are the entire state, with nothing else stored.
+- Event sourcing and CQRS are independent decisions that happen to pair well. Do not reach for one just because the other is already in place, and say why they compose (an event stream cannot answer a query without a projection).
 
 ## Reference materials
 

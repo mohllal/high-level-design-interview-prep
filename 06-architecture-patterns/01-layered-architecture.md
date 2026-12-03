@@ -5,23 +5,18 @@ concepts:
   - presentation-application-domain-data-layers
   - closed-vs-open-layering
   - dependency-direction
-  - dependency-inversion
-  - dependency-injection
   - anemic-domain-model
-  - cross-cutting-concerns
 related:
   - 06-architecture-patterns/02-hexagonal-architecture.md
-  - 06-architecture-patterns/03-microservices-architecture.md
-  - 06-architecture-patterns/07-cqrs.md
-  - 01-communication/04-rest-api.md
-  - 03-data-storage/01-relational-databases.md
+  - 06-architecture-patterns/03-modular-monoliths.md
+  - 06-architecture-patterns/04-microservices-architecture.md
 ---
 
 # Layered architecture (n-tier)
 
 Layered architecture organizes a single deployable application into horizontal layers, where each layer offers services to the layer above it and consumes services from the layer below it.
 
-It is the entry point of the decoupling spectrum this folder walks: layered architecture separates concerns **inside one process**, [hexagonal architecture](./02-hexagonal-architecture.md) rearranges those same concerns so the domain depends on nothing external, and [microservices](./03-microservices-architecture.md) push the boundaries across process and network lines.
+It is the entry point of the decoupling spectrum this folder walks: layered architecture separates concerns **inside one process**, [hexagonal architecture](./02-hexagonal-architecture.md) rearranges those same concerns so the domain depends on nothing external, and [microservices](./04-microservices-architecture.md) push the boundaries across process and network lines.
 
 Most microservices are internally layered or hexagonal, so this pattern does not compete with the other two so much as underpin them.
 
@@ -67,7 +62,7 @@ sequenceDiagram
 
 - **Purpose**: Manages user interfaces and external communication.
 - **Responsibilities**: Request handling, response formatting, input shape validation.
-- **Examples**: REST controllers ([REST API](../01-communication/04-rest-api.md)), web pages, mobile clients, CLI entry points.
+- **Examples**: REST controllers ([REST API](../01-communication/06-rest-api.md)), web pages, mobile clients, CLI entry points.
 
 A controller here does three things and nothing else: deserialize the request, call one application service, and turn the result or the exception into a response. Validation at this layer is about the *shape* of the request (is the field present, is it a string). Validation of business rules belongs in the domain layer, and duplicating those rules in the controller is the first step toward an anemic domain model.
 
@@ -77,7 +72,7 @@ A controller here does three things and nothing else: deserialize the request, c
 - **Responsibilities**: Transaction boundaries, authorization, sequencing of steps, side effects.
 - **Examples**: Application services, use case handlers, facades.
 
-This layer holds no business rules of its own. Its job is to say *what happens in which order* — construct the entity, persist it, send the welcome email, commit — not *what is allowed*. The distinction is what keeps it thin, and it is also what makes the layer the natural home for the transaction boundary: it is the only place that knows the full set of writes a single use case performs.
+This layer holds no business rules of its own. Its job is to say *what happens in which order* (construct the entity, persist it, send the welcome email, commit), not *what is allowed*. The distinction is what keeps it thin, and it is also what makes the layer the natural home for the transaction boundary: it is the only place that knows the full set of writes a single use case performs.
 
 ### Domain layer
 
@@ -97,7 +92,7 @@ class User:
         return EmailChangedEvent(self.id, old_email, new_email)
 ```
 
-The entity enforces its own invariants and returns a domain event describing what happened. That returned event is also the seam other patterns hook into: it is the unit [event-driven architecture](../05-messaging-and-processing/02-event-driven-architecture.md) publishes and the record [event sourcing](./06-event-sourcing.md) persists.
+The entity enforces its own invariants and returns a domain event describing what happened. That returned event is also the seam other patterns hook into: it is the unit [event-driven architecture](../05-messaging-and-processing/02-event-driven-architecture.md) publishes and the record [event sourcing](./08-event-sourcing.md) persists.
 
 ### Data layer
 
@@ -176,7 +171,7 @@ graph LR
 - Business logic leaks into the bypass path over time, because the bypass is the convenient place to add it.
 - Two paths to the same data means two places to fix a bug.
 
-If the read path genuinely wants a different shape than the write path, the disciplined version of open layering is [CQRS](./07-cqrs.md), which makes the second path explicit and gives it its own model rather than letting it grow as an exception.
+If the read path genuinely wants a different shape than the write path, the disciplined version of open layering is [CQRS](./09-cqrs.md), which makes the second path explicit and gives it its own model rather than letting it grow as an exception.
 
 ### Inverting the data dependency
 
@@ -200,7 +195,7 @@ graph LR
 
 Concretely: the domain layer owns an abstract `UserRepository` with `save` and `find_by_email`, expressed entirely in domain types. `SqlUserRepository` in the data layer implements it, and the composition root at startup is the only place that knows which implementation is in use.
 
-At runtime the same objects call the same methods in the same order; what changed is that the domain layer no longer imports anything from the data layer, so persistence can be replaced or faked without the domain noticing.
+At runtime the same objects call the same methods in the same order. What changed is that the domain layer no longer imports anything from the data layer, so persistence can be replaced or faked without the domain noticing.
 
 Applied to one or two interfaces, this is a local fix. Applied as the organizing principle of the whole system, it stops being layering at all and becomes [hexagonal architecture](./02-hexagonal-architecture.md), which is where the full treatment of ports, adapters, and what the inversion buys you lives.
 
@@ -221,7 +216,7 @@ Applied to one or two interfaces, this is a local fix. Applied as the organizing
 - **Anemic models**: The most common failure mode, covered below.
 - **Rigidity**: Grouping by technical concern means a single feature is spread across the codebase, which is exactly the complaint that motivates organizing by business capability instead.
 
-That last point is the seam microservices exploit: layered architecture cuts the system horizontally, and [microservices](./03-microservices-architecture.md) cut it vertically by business capability.
+That last point is the seam microservices exploit: layered architecture cuts the system horizontally, and [microservices](./04-microservices-architecture.md) cut it vertically by business capability.
 
 ## Practical guidelines
 
@@ -291,8 +286,9 @@ The decorator must expose the same interface as the class it wraps, which is wha
 **Consider alternatives when:**
 
 - Technology choices are expected to change, or the same core must serve many different entry points, which is the [hexagonal](./02-hexagonal-architecture.md) case.
-- Independent deployment and independent scaling per capability matter more than a single coherent codebase, which is the [microservices](./03-microservices-architecture.md) case.
-- The read and write paths have genuinely different shapes and scaling profiles, which is the [CQRS](./07-cqrs.md) case.
+- The codebase is large enough that horizontal layers alone no longer keep capabilities apart. Splitting the monolith into vertical modules, each layered inside, is the [modular monolith](./03-modular-monoliths.md) case.
+- Independent deployment and independent scaling per capability matter more than a single coherent codebase, which is the [microservices](./04-microservices-architecture.md) case.
+- The read and write paths have genuinely different shapes and scaling profiles, which is the [CQRS](./09-cqrs.md) case.
 
 ## Common anti-patterns
 
@@ -336,7 +332,7 @@ A service class that accumulates unrelated responsibilities becomes a monolith i
 ## Interview talking points
 
 - **Layers group by technical concern, services group by business capability.** Name which axis you are cutting on and why.
-- **Say which way the arrows point.** Naive layering has the domain depending on persistence; inverting that one dependency is the whole idea behind hexagonal architecture.
+- **Say which way the arrows point.** Naive layering has the domain depending on persistence. Inverting that one dependency is the whole idea behind hexagonal architecture.
 - **Closed versus open layering is a real trade-off**, not a purity argument. Open layering buys read performance and costs you a second path to maintain.
 - **The anemic domain model is the pattern's characteristic failure**, and the reason is enforceability, not elegance: rules in services are skippable, rules in constructors are not.
 - **Layered architecture is not the opposite of microservices.** It is what usually lives inside each one.

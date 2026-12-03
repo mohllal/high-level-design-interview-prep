@@ -4,24 +4,20 @@ concepts:
   - command-query-separation
   - write-model-vs-read-model
   - projections-and-read-models
-  - independent-read-write-scaling
   - eventual-consistency
   - read-your-own-writes
-  - cqrs-with-event-sourcing
 related:
-  - 05-messaging-and-processing/02-event-driven-architecture.md
-  - 06-architecture-patterns/10-transactional-outbox.md
-  - 06-architecture-patterns/06-event-sourcing.md
+  - 06-architecture-patterns/08-event-sourcing.md
+  - 06-architecture-patterns/12-transactional-outbox.md
   - 04-distributed-systems/02-database-replication.md
-  - 04-distributed-systems/05-cap-and-pacelc-theorems.md
-  - 05-messaging-and-processing/01-messaging-patterns.md
+  - 04-distributed-systems/05-consistency-models.md
 ---
 
 # Command query responsibility segregation (CQRS)
 
 CQRS splits an application into two models: one that handles **commands** (requests to change state) and one that handles **queries** (requests for data). Each is then free to be designed for what it actually does.
 
-A single shared model has to compromise in both directions. It gets normalized for write correctness, which makes reads join across five tables; or denormalized for read speed, which makes every write update five places. CQRS removes the compromise by declining to share the model at all:
+A single shared model has to compromise in both directions. It gets normalized for write correctness, which makes reads join across five tables. Or it gets denormalized for read speed, which makes every write update five places. CQRS removes the compromise by declining to share the model at all:
 
 - **Write model**: Normalized, invariant-enforcing, shaped by the business rules.
 - **Read model**: Denormalized, query-shaped, one view per question the system is asked.
@@ -49,7 +45,7 @@ The dotted line is the whole pattern. Everything CQRS gives you, and every probl
 What it buys:
 
 - **Independent scaling**: A system doing 100 reads per write can scale the read side alone.
-- **Per-side optimization**: The write store can be a normalized relational database while a read model is a document store, a search index, or a cache.
+- **Per-side optimization**: The write store can be a normalized relational database while a read model is a document store, a [search index](../03-data-storage/09-search-engines.md), a [warehouse table](../05-messaging-and-processing/06-data-warehouses-and-olap.md), or a cache.
 - **Complexity isolation**: Invariant checking, validation, and domain rules live only on the write side, so query handlers stay trivial.
 - **Multiple views of one truth**: Adding a new read model is additive, and does not perturb the write side.
 
@@ -146,9 +142,9 @@ class OrderQueryHandler:
         """, [order_id])
 ```
 
-Two things are already true at this level, before any store is split. The query side can be reshaped freely — new joins, new projections, a materialized view — without touching the write model or its invariants. And the write model can be normalized as hard as the domain wants, because no screen depends on its shape any more.
+Two things are already true at this level, before any store is split. The query side can be reshaped freely (new joins, new projections, a materialized view) without touching the write model or its invariants. And the write model can be normalized as hard as the domain wants, because no screen depends on its shape any more.
 
-Before going further than this, check whether a read replica solves the problem instead. If the reads are the same shape as the writes and only the volume differs, replication is a cheaper answer than a second model; see [database replication](../04-distributed-systems/02-database-replication.md). CQRS earns its cost when the read *shape* is wrong, not merely the read volume.
+Before going further than this, check whether a read replica solves the problem instead. If the reads are the same shape as the writes and only the volume differs, replication is a cheaper answer than a second model. See [database replication](../04-distributed-systems/02-database-replication.md). CQRS earns its cost when the read *shape* is wrong, not merely the read volume.
 
 ### Separated stores
 
@@ -182,7 +178,8 @@ graph LR
 ```
 
 The write side commits its state change and publishes an event describing it, and that pair is where the level's one genuinely dangerous mistake lives. Saving to the database and then publishing to the broker are two separate writes, and a crash between them leaves a read model permanently missing an order.
-Publish through the [Transactional Outbox](./10-transactional-outbox.md) so the event is committed in the same transaction as the state change. This is not an optional refinement; without it, the read models silently diverge, and the divergence is invisible until a customer reports it.
+
+Publish through the [Transactional Outbox](./12-transactional-outbox.md) so the event is committed in the same transaction as the state change. This is not an optional refinement. Without it, the read models silently diverge, and the divergence is invisible until a customer reports it.
 
 Each projector then consumes those events and writes one view. The whole of a projector is usually a handler per event type doing a single idempotent write:
 
@@ -198,7 +195,8 @@ class OrderProjector:
         self.search_index.index(view)
 ```
 
-Event delivery to projectors is at-least-once, so every projector must be idempotent — by upserting on a key like this, or by recording the last event version it applied per entity and skipping anything it has already seen.
+Event delivery to projectors is at-least-once, so every projector must be idempotent. Either upsert on a key like this, or record the last event version applied per entity and skip anything already seen.
+
 The general machinery for this (delivery semantics, dedup, dead-letter handling) is in [Messaging Patterns](../05-messaging-and-processing/01-messaging-patterns.md), and the fan-out to several independent read models is ordinary [pub/sub fan-out](../05-messaging-and-processing/01-messaging-patterns.md#topics-and-subscriptions).
 
 Note that the projector writes all three stores from one event, and they can succeed independently. A cache write that fails after the document store write leaves the two disagreeing, so a read that falls back from cache to the store on a miss is the safer shape than one that trusts the cache to be complete.
@@ -252,7 +250,7 @@ def handle_create_order(self, command: CreateOrderCommand):
     return command.order_id
 ```
 
-The aggregate, event store, projection, snapshot, and schema-evolution mechanics behind this are covered in [Event Sourcing](./06-event-sourcing.md); this section deliberately stops at the seam between the two patterns.
+The aggregate, event store, projection, snapshot, and schema-evolution mechanics behind this are covered in [Event Sourcing](./08-event-sourcing.md). This section deliberately stops at the seam between the two patterns.
 
 Two cautions worth carrying into an interview:
 
@@ -287,7 +285,7 @@ sequenceDiagram
     ReadAPI-->>User: 200 OK
 ```
 
-This is a PACELC "else, latency over consistency" choice: even with a healthy network, the design prefers fast independent reads over freshness. See [CAP and PACELC](../04-distributed-systems/05-cap-and-pacelc-theorems.md) for why the trade is structural rather than an implementation shortcut.
+This is a PACELC "else, latency over consistency" choice: even with a healthy network, the design prefers fast independent reads over freshness. See [CAP and PACELC](../04-distributed-systems/06-cap-and-pacelc.md) for why the trade is structural rather than an implementation shortcut.
 
 Strategies that make the window tolerable, in rough order of how often they are the right answer:
 
@@ -307,7 +305,7 @@ Monitor projector lag the way you would monitor replica lag: it is the health si
 
 - **Independent scalability**: Read and write sides scale against their own load profiles, which are usually nothing alike.
 - **Per-side optimization**: Each side uses the data structures and storage engine that suit it.
-- **Complexity isolation**: Domain rules live on one side; the other side is projections and queries.
+- **Complexity isolation**: Domain rules live on one side, and the other side is projections and queries.
 - **Additive views**: A new query pattern means a new read model, not a schema migration on the write side.
 - **Team boundaries**: The command and query sides can be owned, deployed, and released separately.
 
@@ -333,7 +331,7 @@ Consider alternatives when:
 
 - **The application is CRUD** with similar read and write shapes. A shared model is correct here, and CQRS is pure overhead.
 - **Reads must be immediately consistent with writes** and the product cannot expose a window.
-- **Only read throughput is the problem.** A read replica or a cache is far cheaper than a second model; see [Database Replication](../04-distributed-systems/02-database-replication.md).
+- **Only read throughput is the problem.** A read replica or a cache is far cheaper than a second model. See [Database Replication](../04-distributed-systems/02-database-replication.md).
 - **The team is small and the domain is not yet understood.** Separated models are hard to refactor across once both sides have consumers.
 
 ## Common anti-patterns
@@ -393,11 +391,11 @@ A command that carries the rules has let the caller decide the outcome, which pu
 
 ## Interview talking points
 
-- CQRS is a spectrum, not a binary choice: start with separated models on one database, and only move to separated stores (or an event-sourced write side) once a concrete need — read shape, read scale, or independent evolution — justifies the added consistency lag.
+- CQRS is a spectrum, not a binary choice: start with separated models on one database, and only move to separated stores (or an event-sourced write side) once a concrete need (read shape, read scale, or independent evolution) justifies the added consistency lag.
 - The read side becomes eventually consistent the instant the stores split. Give a concrete strategy for the write-then-read-your-own-write gap (return the command's result directly, route that one read to the write side, an optimistic UI) rather than just saying "eventually consistent" and stopping.
-- Justify the cost correctly: CQRS earns its keep when the read and write *shapes* diverge, not merely when read volume is high — a read replica alone solves the volume problem without any of CQRS's complexity.
-- Know the terminology precisely: Command Query Separation (CQS) is the same idea at the method level; CQRS is that idea applied to the architecture, with separate models and often separate stores.
-- A query handler that also writes has defeated the entire point of the split — business logic and state mutation belong exclusively on the command side.
+- Justify the cost correctly: CQRS earns its keep when the read and write *shapes* diverge, not merely when read volume is high. A read replica alone solves the volume problem without any of CQRS's complexity.
+- Know the terminology precisely: Command Query Separation (CQS) is the same idea at the method level. CQRS is that idea applied to the architecture, with separate models and often separate stores.
+- A query handler that also writes has defeated the entire point of the split. Business logic and state mutation belong exclusively on the command side.
 - If the write side is event-sourced, name why the two patterns reinforce each other: the event store removes the dual-write problem, since it is simultaneously the write database and the source projections replay from.
 
 ## Reference materials

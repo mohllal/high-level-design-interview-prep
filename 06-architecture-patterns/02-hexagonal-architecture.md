@@ -2,19 +2,13 @@
 title: "Hexagonal architecture (ports and adapters)"
 concepts:
   - ports-and-adapters
-  - application-core
   - primary-and-secondary-ports
-  - driving-and-driven-adapters
   - dependency-inversion
-  - technology-independence
   - testability-without-infrastructure
-  - leaky-abstractions
 related:
   - 06-architecture-patterns/01-layered-architecture.md
-  - 06-architecture-patterns/03-microservices-architecture.md
-  - 06-architecture-patterns/07-cqrs.md
-  - 01-communication/05-communication-patterns.md
-  - 03-data-storage/01-relational-databases.md
+  - 06-architecture-patterns/03-modular-monoliths.md
+  - 06-architecture-patterns/04-microservices-architecture.md
 ---
 
 # Hexagonal architecture (ports and adapters)
@@ -23,7 +17,7 @@ Hexagonal architecture, also called **ports and adapters**, isolates business lo
 
 It is the second step of this folder's decoupling spectrum. [Layered architecture](./01-layered-architecture.md) separates concerns inside one process but leaves the domain depending on the persistence layer beneath it.
 
-Hexagonal architecture takes that one inverted dependency and makes it the organizing principle: nothing the core depends on is allowed to be a concrete technology. [Microservices](./03-microservices-architecture.md) then take the same decoupling across the network.
+Hexagonal architecture takes that one inverted dependency and makes it the organizing principle: nothing the core depends on is allowed to be a concrete technology. [Microservices](./04-microservices-architecture.md) then take the same decoupling across the network.
 
 ## What actually changes from layering
 
@@ -55,11 +49,11 @@ The rules about what belongs in a domain entity, and why an [anemic domain model
 
 ## Core concept
 
-The name comes from the hexagon conventionally drawn around the core. The number of sides is arbitrary and carries no meaning; the point is that a shape with many sides suggests many entry points rather than a single top and bottom.
+The name comes from the hexagon conventionally drawn around the core. The number of sides is arbitrary and carries no meaning. The point is that a shape with many sides suggests many entry points rather than a single top and bottom.
 
 - **Core**: The business logic, unaware of how it is invoked or where its data goes.
-- **Ports**: Interfaces owned by the core. **Primary** (driving) ports describe what the outside world can ask the core to do; **secondary** (driven) ports describe what the core needs from the outside world.
-- **Adapters**: Implementations that bind a port to a concrete technology. **Primary** adapters call into primary ports; **secondary** adapters implement secondary ports.
+- **Ports**: Interfaces owned by the core. **Primary** (driving) ports describe what the outside world can ask the core to do. **Secondary** (driven) ports describe what the core needs from the outside world.
+- **Adapters**: Implementations that bind a port to a concrete technology. **Primary** adapters call into primary ports. **Secondary** adapters implement secondary ports.
 
 ```mermaid
 graph TD
@@ -117,7 +111,7 @@ Notice what the core never sees: no request object, no SQL, no connection, no st
 
 ### Application core
 
-The business logic and the use cases that sequence it. Entities enforce their own invariants exactly as they do in [layered architecture](./01-layered-architecture.md#domain-layer); the difference is that here the core is not permitted to import anything from the adapter side.
+The business logic and the use cases that sequence it. Entities enforce their own invariants exactly as they do in [layered architecture](./01-layered-architecture.md#domain-layer). The difference is that here the core is not permitted to import anything from the adapter side.
 
 ```python
 class UserService:
@@ -137,13 +131,13 @@ class UserService:
 
 Two things in `create_user` are worth naming. The exceptions it raises are domain exceptions, not HTTP errors, which is what lets the CLI adapter render them as text and the HTTP adapter render them as a 400.
 
-The check-then-write on email uniqueness is a race under concurrency: the core expresses the intent, but the actual guarantee has to come from a unique constraint in the adapter's schema. Ports let you hide the technology, not the [concurrency semantics](../04-distributed-systems/06-concurrency-control.md).
+The check-then-write on email uniqueness is a race under concurrency: the core expresses the intent, but the actual guarantee has to come from a unique constraint in the adapter's schema. Ports let you hide the technology, not the [concurrency semantics](../04-distributed-systems/09-concurrency-control.md).
 
 ### Ports
 
 #### Primary ports (driving, input)
 
-What external actors can ask the application to do. This is the application's own API, expressed in domain terms. `UserService` above is one implementation of such a port: its operations are `create_user(email, name)`, `get_user(user_id)`, and `update_user_email(user_id, new_email)` — arguments and return values the domain understands, never a request object, a session, or a status code.
+What external actors can ask the application to do. This is the application's own API, expressed in domain terms. `UserService` above is one implementation of such a port: its operations are `create_user(email, name)`, `get_user(user_id)`, and `update_user_email(user_id, new_email)`. Those are arguments and return values the domain understands, never a request object, a session, or a status code.
 
 The test for a primary port is whether a completely different channel could call it unchanged. If a method takes an HTTP request or returns a serialized response, the transport has been baked into the application's API and every other entry point now has to fake being a web request.
 
@@ -162,7 +156,7 @@ class UserRepositoryPort(ABC):
         pass
 ```
 
-Who owns the interface is the whole game. `UserRepositoryPort` lives with the core and is written to suit the core; the database adapter has to satisfy it. If the interface is written to suit the ORM and the core adapts to it, you have the same coupling with more files.
+Who owns the interface is the whole game. `UserRepositoryPort` lives with the core and is written to suit the core. The database adapter has to satisfy it. If the interface is written to suit the ORM and the core adapts to it, you have the same coupling with more files.
 
 ### Adapters
 
@@ -171,7 +165,7 @@ Both kinds of adapter do translation, but they sit on opposite ends of the contr
 | Aspect         | Primary (driving) adapter                                                                                 | Secondary (driven) adapter                                                       |
 | -------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | Control flow   | Calls into the core                                                                                       | Is called by the core                                                            |
-| Port ownership | Implements nothing; consumes a primary port the core implements                                           | Implements a secondary port the core declared                                    |
+| Port ownership | Implements nothing. It consumes a primary port the core implements                                        | Implements a secondary port the core declared                                    |
 | Translates     | External input into domain arguments, and results or domain exceptions back into the channel's vocabulary | Domain arguments into technology calls, and rows or responses back into entities |
 | Examples       | HTTP controller, CLI command, message consumer, scheduled job, test driver                                | SQL repository, SMTP sender, payment gateway client, in-memory fake              |
 
@@ -236,7 +230,7 @@ def build_test_app():
 
 ## Dependency inversion
 
-Dependencies point inward. The core depends only on abstractions it defines; concrete technology depends on those same abstractions from the outside.
+Dependencies point inward. The core depends only on abstractions it defines. Concrete technology depends on those same abstractions from the outside.
 
 ```mermaid
 graph LR
@@ -250,7 +244,7 @@ graph LR
     I[SMTP adapter] -.->|implements| F
 ```
 
-High-level policy does not depend on low-level detail; both depend on the abstraction. The reason this is more than a slogan is that it decides which changes are cheap. Swapping PostgreSQL for DynamoDB touches one adapter. Adding a gRPC entry point alongside REST touches one adapter. Changing a business rule touches the core and nothing else. The pattern buys nothing when the technology never changes, which is exactly when it feels like overhead.
+High-level policy does not depend on low-level detail. Both depend on the abstraction. The reason this is more than a slogan is that it decides which changes are cheap. Swapping PostgreSQL for DynamoDB touches one adapter. Adding a gRPC entry point alongside REST touches one adapter. Changing a business rule touches the core and nothing else. The pattern buys nothing when the technology never changes, which is exactly when it feels like overhead.
 
 ## Benefits and trade-offs
 
@@ -283,7 +277,7 @@ High-level policy does not depend on low-level detail; both depend on the abstra
 - The application is thin CRUD, where [layered architecture](./01-layered-architecture.md) delivers most of the benefit for less structure.
 - The stack is fixed and the domain is simple, so the substitution you are paying for will never happen.
 
-Hexagonal architecture is also the natural internal structure for a [microservice](./03-microservices-architecture.md). A service that keeps its domain behind ports can change its database, its transport, and its message broker without its business rules noticing, which is what makes independent evolution of a service more than a deployment story.
+Hexagonal architecture is also the natural internal structure for a [microservice](./04-microservices-architecture.md). A service that keeps its domain behind ports can change its database, its transport, and its message broker without its business rules noticing, which is what makes independent evolution of a service more than a deployment story.
 
 ## Common anti-patterns
 
@@ -334,7 +328,7 @@ Not every collaborator deserves a port. An interface around a pure function, a d
 ## Interview talking points
 
 - **State the invariant, not the shape**: the core imports nothing from the adapters. That single rule, enforced at build time, is the whole pattern.
-- **Primary versus secondary is about control flow.** Primary adapters call in, secondary adapters get called; both depend on the core.
+- **Primary versus secondary is about control flow.** Primary adapters call in and secondary adapters get called. Both depend on the core.
 - **Ports are owned by the core.** An interface written to fit the ORM is not a port, it is the coupling relocated.
 - **The concrete payoff is a test suite that runs the real use cases with no infrastructure.** If you cannot do that, the arrangement is not paying for itself.
 - **It complements rather than replaces layering**, and it composes well as the inside of a microservice.

@@ -1,25 +1,20 @@
 ---
 title: "Backend for frontend (BFF)"
 concepts:
-
-- one-bff-per-client-type
-- response-shaping-and-aggregation
-- team-ownership-boundaries
-- shared-edge-plus-bffs
-- bff-vs-shared-gateway
-- session-and-token-handling
-- bff-as-presentation-not-logic
+  - one-bff-per-client-type
+  - response-shaping-and-aggregation
+  - team-ownership-boundaries
+  - shared-edge-plus-bffs
+  - bff-as-presentation-not-logic
 related:
-- 06-architecture-patterns/05-service-infrastructure-patterns.md
-- 06-architecture-patterns/03-microservices-architecture.md
-- 02-scalability-and-reliability/06-proxies.md
-- 01-communication/05-communication-patterns.md
-- 07-security/01-oauth2.md
+  - 06-architecture-patterns/05-service-infrastructure-patterns.md
+  - 06-architecture-patterns/04-microservices-architecture.md
+  - 07-security/01-oauth2.md
 ---
 
 # Backend for frontend (BFF)
 
-A backend for frontend is a server-side component dedicated to exactly one client experience — the mobile app, the web app, a partner integration — that composes and reshapes calls to backend services into whatever that one client actually needs.
+A backend for frontend is a server-side component dedicated to exactly one client experience (the mobile app, the web app, a partner integration) that composes and reshapes calls to backend services into whatever that one client actually needs.
 
 It is a specialization of the [API gateway](./05-service-infrastructure-patterns.md#api-gateway): same job (compose, shape, sit between clients and services), but owned per client instead of shared across all of them. That ownership split is the entire point of the pattern.
 
@@ -54,10 +49,10 @@ graph TB
 
 The same four jobs an API gateway does, but scoped to one client and therefore free to be opinionated about the answer:
 
-- **Aggregation**: Fans one client request out to several services and assembles a single response, exactly like a shared gateway — see [aggregation and fan-out](./05-service-infrastructure-patterns.md#aggregation-and-fan-out) for the mechanics (required vs optional upstreams, partial degradation).
-- **Response shaping**: Returns only the fields this client renders, in the shape this client's views expect — a mobile BFF might collapse five backend fields into one computed one; a web BFF might return the full record because a details page needs it.
+- **Aggregation**: Fans one client request out to several services and assembles a single response, exactly like a shared gateway. See [aggregation and fan-out](./05-service-infrastructure-patterns.md#aggregation-and-fan-out) for the mechanics (required vs optional upstreams, partial degradation).
+- **Response shaping**: Returns only the fields this client renders, in the shape this client's views expect. A mobile BFF might collapse five backend fields into one computed one, while a web BFF might return the full record because a details page needs it.
 - **Protocol translation**: Nothing requires every BFF to speak the same protocol to its own client. A web BFF exposing GraphQL for flexible querying and a mobile BFF exposing a handful of fixed REST endpoints can sit in front of the same backend services.
-- **Session and auth handling**: Terminates the client's authentication concern so services do not each reimplement it. For a browser SPA this is the standard recommendation: the BFF runs the OAuth flow and holds tokens server-side behind a session cookie, so the browser never touches a bearer token — see [storing tokens on the client](../07-security/01-oauth2.md#storing-tokens-on-the-client).
+- **Session and auth handling**: Terminates the client's authentication concern so services do not each reimplement it. For a browser SPA this is the standard recommendation: the BFF runs the OAuth flow and holds tokens server-side behind a session cookie, so the browser never touches a bearer token. See [storing tokens on the client](../07-security/01-oauth2.md#storing-tokens-on-the-client).
 
 ## Ownership is the mechanism, not a side effect
 
@@ -102,7 +97,7 @@ This is Conway's law used deliberately: the system's communication structure is 
 
 A BFF may reshape, filter, and combine responses. It must not be the only place a business rule exists.
 
-The test: if deleting a BFF would change what the system *means* — a discount calculation, an eligibility check, a state transition — rather than only how it is presented to one client, the rule is in the wrong layer.
+The test: if deleting a BFF would change what the system *means* (a discount calculation, an eligibility check, a state transition) rather than only how it is presented to one client, the rule is in the wrong layer.
 
 That logic belongs in the service that owns the data it operates on, the same boundary [layered architecture](./01-layered-architecture.md#anemic-domain-model) and [hexagonal architecture](./02-hexagonal-architecture.md) argue for inside a single service, applied here at the level of an entire tier.
 
@@ -127,7 +122,7 @@ graph TB
     BFF_P --> SVC
 ```
 
-The edge is platform-owned and rarely changes: TLS termination, DDoS protection, coarse fleet-wide rate limits, request ID assignment — the concerns that are genuinely the same for every client.
+The edge is platform-owned and rarely changes: TLS termination, DDoS protection, coarse fleet-wide rate limits, and request ID assignment. These are the concerns that are genuinely the same for every client.
 
 The BFFs behind it are product-owned and change constantly: composition, client-specific shaping, session handling. This is the same platform-vs-product split [service infrastructure patterns](./05-service-infrastructure-patterns.md#putting-it-together) draws between the edge/gateway tier and everything that depends on a specific client's needs.
 
@@ -139,7 +134,7 @@ The BFFs behind it are product-owned and change constantly: composition, client-
 | Single shared gateway                      | A platform team, for every client type | One, gateway does the fan-out  | High: every client's needs go through one backlog                                          |
 | BFF per client type                        | Each client's own team                 | One, that BFF does the fan-out | Low per client, moderate across BFFs (shared concerns duplicate)                           |
 
-The middle row is not wrong by default — it is the right starting point when client needs have not diverged yet. The move to BFFs is a response to a specific, observed pain: a shared gateway's owners cannot keep up with divergent client demands, or its configuration has become an unreadable pile of client-specific conditionals.
+The middle row is not wrong by default. It is the right starting point when client needs have not diverged yet. The move to BFFs is a response to a specific, observed pain: a shared gateway's owners cannot keep up with divergent client demands, or its configuration has become an unreadable pile of client-specific conditionals.
 
 ## When to use it
 
@@ -157,7 +152,7 @@ The middle row is not wrong by default — it is the right starting point when c
 
 ### A BFF per client that is a thin, pointless proxy
 
-Some BFFs just forward the request unchanged and add nothing — no aggregation, no shaping, no client-specific logic. That is a deployable with no job, paying the operational cost of a service (pipeline, on-call, monitoring) for zero benefit over calling the backend directly.
+Some BFFs just forward the request unchanged and add nothing: no aggregation, no shaping, no client-specific logic. That is a deployable with no job, paying the operational cost of a service (pipeline, on-call, monitoring) for zero benefit over calling the backend directly.
 
 ```mermaid
 graph LR
@@ -176,13 +171,13 @@ Three BFFs, three slightly different ways of validating a token, paginating a li
 
 ### One BFF per screen instead of per client
 
-Splitting further than per client type — a BFF for the home screen, another for checkout — reintroduces the shared-gateway coordination problem one level down, now with more deployables. The boundary that earns its keep is the one aligned with an owning team and a release cadence, which is usually the client platform, not a single screen within it.
+Splitting further than per client type (a BFF for the home screen, another for checkout) reintroduces the shared-gateway coordination problem one level down, now with more deployables. The boundary that earns its keep is the one aligned with an owning team and a release cadence, which is usually the client platform, not a single screen within it.
 
 ## Interview talking points
 
-- Name what a BFF actually is: a specialization of the API gateway, not a different mechanism — the difference is ownership (per client) rather than capability.
+- Name what a BFF actually is: a specialization of the API gateway, not a different mechanism. The difference is ownership (per client) rather than capability.
 - Justify the split by divergence, not by default: introduce a second BFF when client needs have actually diverged, and say what the observed pain was (payload shape, release cadence, a shared backlog that cannot keep up).
-- State the discipline explicitly: a BFF reshapes and composes; it must never be the only place a business rule lives. Give the test — would deleting it change what the system means, or only how it looks.
+- State the discipline explicitly: a BFF reshapes and composes, and it must never be the only place a business rule lives. Give the test: would deleting it change what the system means, or only how it looks.
 - Raise the duplication cost unprompted: multiple BFFs duplicate auth, pagination, and error mapping unless a shared library or edge layer absorbs the common parts.
 - Know the shared-edge topology: a thin platform-owned edge (TLS, rate limits, request IDs) in front of product-owned BFFs is how larger systems avoid re-solving the same cross-cutting concerns in every BFF.
 - Connect it to the OAuth BFF pattern for SPAs: running the token exchange server-side behind a session cookie is the same pattern solving a security problem, not a coincidence of naming.

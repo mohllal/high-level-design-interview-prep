@@ -2,24 +2,18 @@
 title: "Microservices architecture"
 concepts:
   - business-capability-alignment
-  - bounded-contexts
   - decentralized-data-management
-  - polyglot-persistence
+  - independent-deployability
+  - sync-vs-async-service-communication
   - service-granularity
-  - api-gateway-and-service-discovery
   - distributed-monolith
-  - strangler-fig-migration
 related:
-  - 06-architecture-patterns/01-layered-architecture.md
   - 06-architecture-patterns/02-hexagonal-architecture.md
-  - 05-messaging-and-processing/02-event-driven-architecture.md
-  - 06-architecture-patterns/09-saga.md
-  - 06-architecture-patterns/10-transactional-outbox.md
-  - 02-scalability-and-reliability/11-circuit-breaker.md
+  - 06-architecture-patterns/03-modular-monoliths.md
   - 06-architecture-patterns/05-service-infrastructure-patterns.md
-  - 01-communication/05-communication-patterns.md
-  - 04-distributed-systems/03-database-partitioning.md
-  - 04-distributed-systems/05-cap-and-pacelc-theorems.md
+  - 06-architecture-patterns/11-saga.md
+  - 06-architecture-patterns/12-transactional-outbox.md
+  - 05-messaging-and-processing/02-event-driven-architecture.md
 ---
 
 # Microservices architecture
@@ -28,7 +22,7 @@ Microservices architecture decomposes an application into small, independently d
 
 It is the far end of this folder's decoupling spectrum. [Layered architecture](./01-layered-architecture.md) separates concerns inside one process, [hexagonal architecture](./02-hexagonal-architecture.md) isolates the domain from every external technology, and microservices move the boundary onto the network so that each capability can be built, deployed, and scaled on its own schedule.
 
-The step is qualitatively different from the first two. Moving a boundary across a process line converts compile-time coupling into runtime coupling: a call that could not fail now can, a refactor that a compiler used to verify now requires a coordinated release, and a transaction that used to be one `COMMIT` now needs a [saga](./09-saga.md). Everything hard about microservices follows from that one change.
+The step is qualitatively different from the first two. Moving a boundary across a process line converts compile-time coupling into runtime coupling: a call that could not fail now can, a refactor that a compiler used to verify now requires a coordinated release, and a transaction that used to be one `COMMIT` now needs a [saga](./11-saga.md). Everything hard about microservices follows from that one change.
 
 ## Core concept
 
@@ -87,7 +81,7 @@ graph TB
     QUEUE --> NOTIFICATION_SVC
 ```
 
-Note what is inside each of those service boxes: almost always a layered or hexagonal application. Microservices decide where the *network* boundaries go; the internal structure of a service is still the subject of the previous two documents, and services with a well-defined core behind ports are the ones that can actually change independently.
+Note what is inside each of those service boxes: almost always a layered or hexagonal application. Microservices decide where the *network* boundaries go. The internal structure of a service is still the subject of the previous two documents, and services with a well-defined core behind ports are the ones that can actually change independently.
 
 ## Key characteristics
 
@@ -154,8 +148,7 @@ The join is what does the damage: the user service can no longer change that tab
 
 Three consequences follow, and each is covered in depth elsewhere in the repo:
 
-- **No cross-service joins or transactions.** A write spanning two services is a distributed transaction, with the same isolation problems as a cross-shard write; [database partitioning](../04-distributed-systems/03-database-partitioning.md#cross-partition-work) covers why colocating data or accepting eventual consistency beats coordinating.
-  When atomicity is genuinely required, the options are [2PC](./08-two-phase-commit.md) or a [saga](./09-saga.md).
+- **No cross-service joins or transactions.** A write spanning two services is a distributed transaction. [Database partitioning](../04-distributed-systems/03-database-partitioning.md#cross-partition-work) covers why colocating data or accepting eventual consistency beats coordinating. When atomicity is genuinely required, the options are [2PC](./10-two-phase-commit.md) or a [saga](./11-saga.md).
 - **Polyglot persistence.** Each service picks the store that fits its access path, the same decision [SQL vs NoSQL](../03-data-storage/03-sql-vs-nosql.md#hybrid-is-the-default) and [non-relational databases](../03-data-storage/02-non-relational-databases.md#picking-a-model) walk through. Microservices mostly remove the last excuse not to make that choice deliberately: one store per service, rather than one store bent to serve everything.
 - **Deliberate duplication.** Services keep local read-only copies of data they need from others, refreshed by events. That is the same denormalization trade described under [modeling: copy on purpose](../03-data-storage/02-non-relational-databases.md#modeling-copy-on-purpose): fast reads, in exchange for owning a refresh story.
 
@@ -167,9 +160,9 @@ class OrderService:
         self.order_db.update_denormalized_customer_name(event.user_id, event.new_name)
 ```
 
-Keeping that copy correct requires that the event actually gets published whenever the write commits, which is the [dual-write problem](./10-transactional-outbox.md) and the reason the transactional outbox pattern exists. Writing to your database and publishing to a broker as two separate operations will diverge.
+Keeping that copy correct requires that the event actually gets published whenever the write commits, which is the [dual-write problem](./12-transactional-outbox.md) and the reason the transactional outbox pattern exists. Writing to your database and publishing to a broker as two separate operations will diverge.
 
-Because the copies are refreshed asynchronously, the system is eventually consistent by construction. What that means for what you can promise a user is the subject of [CAP and PACELC](../04-distributed-systems/05-cap-and-pacelc-theorems.md); the practical version is that the consistency window becomes a product decision, so it needs to be stated rather than discovered in an incident.
+Because the copies are refreshed asynchronously, the system is eventually consistent by construction. What that means for what you can promise a user is the subject of [CAP and PACELC](../04-distributed-systems/06-cap-and-pacelc.md). The practical version is that the consistency window becomes a product decision, so it needs to be stated rather than discovered in an incident.
 
 ### Independent deployability
 
@@ -177,8 +170,7 @@ The characteristic is not "small." It is that a service can be released without 
 
 ## Communication between services
 
-The mechanics of REST, RPC, GraphQL, polling, webhooks, and message queues are covered in [communication patterns](../01-communication/05-communication-patterns.md), and the delivery semantics of the asynchronous options in [messaging patterns](../05-messaging-and-processing/01-messaging-patterns.md).
-What matters here is which one to reach for at a service boundary and what it does to coupling.
+The mechanics of REST, RPC, GraphQL, polling, webhooks, and message queues are covered in [communication patterns](../01-communication/05-communication-patterns.md), and the delivery semantics of the asynchronous options in [messaging patterns](../05-messaging-and-processing/01-messaging-patterns.md). What matters here is which one to reach for at a service boundary and what it does to coupling.
 
 | Dimension        | Synchronous request-response                                                               | Asynchronous messaging                                  |
 | ---------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
@@ -216,11 +208,11 @@ sequenceDiagram
     Payment Service->>Message Queue: Payment processed event
 ```
 
-In the synchronous version the client learns the outcome; in the asynchronous version it learns only that the request was accepted, and the outcome arrives later through some other channel. That difference is a product decision before it is a technical one.
+In the synchronous version the client learns the outcome. In the asynchronous version it learns only that the request was accepted, and the outcome arrives later through some other channel. That difference is a product decision before it is a technical one.
 
 ### Orchestration and choreography
 
-Once a workflow spans services, something has to decide the order of steps and what happens when step three fails. There are two shapes, and the full treatment of both, including compensation and failure recovery, is in [saga](./09-saga.md); the event-plumbing side is in [event-driven architecture](../05-messaging-and-processing/02-event-driven-architecture.md).
+Once a workflow spans services, something has to decide the order of steps and what happens when step three fails. There are two shapes, and the full treatment of both, including compensation and failure recovery, is in [saga](./11-saga.md), and the event-plumbing side is in [event-driven architecture](../05-messaging-and-processing/02-event-driven-architecture.md).
 
 **Orchestration**: a coordinator holds the workflow and calls each service in turn.
 
@@ -270,20 +262,20 @@ A reasonable default is choreography for simple fan-out and orchestration once a
 ## The platform microservices assume
 
 Microservices move complexity out of the codebase and into the space between services, and that space needs infrastructure that a monolith gets for free. Treat the following as a prerequisite list, not a wish list, since adopting the architecture without them is how teams end up with all of the costs and none of the benefits.
-[Service infrastructure patterns](./05-service-infrastructure-patterns.md) is the full treatment of the first three items below — gateway, discovery, and mesh — including client-side vs server-side load balancing and configuration/secret distribution.
 
-- **API gateway**: A single entry point for clients that handles routing, authentication, rate limiting, and response aggregation, so clients are not coupled to the service topology.
-  See [service infrastructure patterns](./05-service-infrastructure-patterns.md#api-gateway) for aggregation, fan-out, and the backend-for-frontend variant; related reading: [proxies](../02-scalability-and-reliability/06-proxies.md), [rate limiting](../02-scalability-and-reliability/09-rate-limiting.md).
-- **Service discovery**: Instances come and go, so addresses cannot be static configuration. A registry plus client-side or [load-balancer-side](../02-scalability-and-reliability/07-load-balancing.md) resolution is the baseline; see [service infrastructure patterns](./05-service-infrastructure-patterns.md#service-discovery) for the registry, client-side vs server-side resolution, and DNS-based discovery.
+[Service infrastructure patterns](./05-service-infrastructure-patterns.md) is the full treatment of the first three items below (gateway, discovery, and mesh), including client-side vs server-side load balancing and configuration and secret distribution.
+
+- **API gateway**: A single entry point for clients that handles routing, authentication, rate limiting, and response aggregation, so clients are not coupled to the service topology. See [service infrastructure patterns](./05-service-infrastructure-patterns.md#api-gateway) for aggregation and fan-out, and [backend for frontend](./06-backend-for-frontend.md) for the per-client variant.
+- **Service discovery**: Instances come and go, so addresses cannot be static configuration. A registry plus client-side or [load-balancer-side](../02-scalability-and-reliability/05-load-balancing.md) resolution is the baseline. See [service infrastructure patterns](./05-service-infrastructure-patterns.md#service-discovery) for the registry, client-side vs server-side resolution, and DNS-based discovery.
 - **Service mesh**: A sidecar proxy per instance handling mTLS, retries, and observability uniformly across polyglot services, so no client library has to reimplement them. See [service infrastructure patterns](./05-service-infrastructure-patterns.md#service-mesh-and-sidecar-proxies) for the control-plane/data-plane split and what it costs.
 - **Distributed tracing and correlated logs**: A single user request now touches a dozen services, and "where did the latency go" is unanswerable without trace propagation. [Observability](../02-scalability-and-reliability/12-observability.md#distributed-tracing) covers the mechanics.
-- **Failure containment**: Timeouts on every remote call, retries with backoff and jitter, bulkheads, and [circuit breakers](../02-scalability-and-reliability/11-circuit-breaker.md); see [resilience](../02-scalability-and-reliability/10-resilience.md) for how these fit together.
-- **Idempotent consumers**: Retries and at-least-once delivery mean every handler will eventually see a duplicate. [Reliability](../02-scalability-and-reliability/03-reliability.md#idempotency) covers idempotency keys and deduplication.
+- **Failure containment**: Timeouts on every remote call, retries with backoff and jitter, bulkheads, and [circuit breakers](../02-scalability-and-reliability/11-circuit-breaker.md). See [resilience](../02-scalability-and-reliability/10-resilience.md) for how these fit together.
+- **Idempotent consumers**: Retries and at-least-once delivery mean every handler will eventually see a duplicate. [Reliability](../02-scalability-and-reliability/09-reliability.md#idempotency) covers idempotency keys and deduplication.
 - **Independent delivery pipelines**: Per-service build, test, and deploy, or the independence exists only on paper.
 
 ## Service granularity
 
-Granularity is the scope of business functionality one service covers. Coarse-grained services do more per call and need fewer calls; fine-grained services are simpler individually and chattier collectively.
+Granularity is the scope of business functionality one service covers. Coarse-grained services do more per call and need fewer calls. Fine-grained services are simpler individually and chattier collectively.
 
 The guiding principle is that a service should be small enough to encapsulate one business capability and large enough to own it end to end, including its data. Two practical tests are more useful than any size heuristic:
 
@@ -292,7 +284,7 @@ The guiding principle is that a service should be small enough to encapsulate on
 
 Both directions have a failure mode. Services that are too large recreate the monolith's coupling with added network latency. Services that are too small ("nanoservices") make every operation a distributed call graph, so the coordination cost exceeds anything the decomposition bought.
 
-When in doubt, err coarse. Splitting a service later is a well-understood refactor; merging two services that share a broken boundary means unpicking two schemas, two deploy pipelines, and usually two teams.
+When in doubt, err coarse. Splitting a service later is a well-understood refactor. Merging two services that share a broken boundary means unpicking two schemas, two deploy pipelines, and usually two teams.
 
 ## Benefits and challenges
 
@@ -302,7 +294,7 @@ When in doubt, err coarse. Splitting a service later is a well-understood refact
 - **Independent deployment**: Small, autonomous releases with a smaller blast radius per change.
 - **Independent scaling**: Scale the payment service without scaling everything that shares its process.
 - **Technology diversity**: Each service picks its language, framework, and data store.
-- **Team autonomy and fault isolation**: Teams own services end to end, and a contained failure degrades one capability instead of the system.
+- **Team autonomy and fault isolation**: Teams own services end to end, and a contained failure degrades one capability instead of the system. Isolating customers from each other, rather than capabilities, is a different axis covered in [multi-tenancy](./07-multi-tenancy.md).
 
 **Cons:**
 
@@ -338,35 +330,18 @@ graph TD
 **Consider alternatives when:**
 
 - The domain is not yet understood, so boundaries are still guesses and every wrong guess is expensive to move.
-- The team is small enough that coordination is not the bottleneck, in which case a [layered](./01-layered-architecture.md) or modular monolith gets more done.
+- The team is small enough that coordination is not the bottleneck, in which case a [layered](./01-layered-architecture.md) or [modular monolith](./03-modular-monoliths.md) gets more done.
 - The operational platform does not exist and nobody is funded to build it.
 
-The intermediate option deserves to be named: a **modular monolith** keeps one deployable while enforcing module boundaries internally, which buys most of the design discipline with none of the distributed systems tax.
+The intermediate option deserves to be named: a **[modular monolith](./03-modular-monoliths.md)** keeps one deployable while enforcing module boundaries internally, which buys most of the design discipline with none of the distributed systems tax.
 
 Because [hexagonal architecture](./02-hexagonal-architecture.md) already forces each module's dependencies through explicit ports, a well-structured hexagonal monolith is the cheapest thing to eventually split, and the modules that survive contact with reality are the ones worth promoting to services.
 
 ### Extracting services from a monolith
 
-The reliable path is incremental, usually described as the strangler fig: route traffic through a facade, move one capability at a time behind it, and delete the old path only once the new one carries production traffic.
+The reliable path is incremental: put a facade in front of the monolith, move one capability at a time behind it, split that capability's data first, and delete the old path only once the new one carries production traffic. A rewrite that stands up all the services at once is the version that fails, because it needs every boundary to be right on the first attempt.
 
-```mermaid
-graph LR
-    C[Clients] --> F[Facade / gateway]
-    F -->|Extracted capability| S[Orders service]
-    F -->|Everything else, unchanged| M[Monolith]
-    S --> SDB[(Orders DB)]
-    M --> MDB[(Monolith DB)]
-```
-
-The order of moves matters more than the destination:
-
-1. Put a facade in front of the monolith so routing can change without clients changing.
-2. Pick a capability with few inbound dependencies and a clear data boundary, not the most painful one.
-3. Split the data first, since a service still reading the monolith's tables is not extracted.
-4. Move reads before writes, so the new path is exercised before it owns correctness.
-5. Cut over behind a flag, keep the old path runnable, then delete it once it is genuinely unused.
-
-A rewrite that stands up all the services at once is the version that fails, because it needs every boundary to be right on the first attempt.
+The strangler fig pattern, branch by abstraction, and the anti-corruption layer that make this safe are covered step by step in [modular monoliths](./03-modular-monoliths.md).
 
 ## Common anti-patterns
 
@@ -417,7 +392,7 @@ sequenceDiagram
     Service A-->>Client: Response
 ```
 
-The two fixes work at different levels. A batch endpoint (`get_users(ids)` instead of `get_user(id)` in a loop) collapses N calls into one and is the immediate remedy; serving the field from a local projection kept fresh by events removes the call from the request path entirely, at the cost of the refresh story described above.
+The two fixes work at different levels. A batch endpoint (`get_users(ids)` instead of `get_user(id)` in a loop) collapses N calls into one and is the immediate remedy. Serving the field from a local projection kept fresh by events removes the call from the request path entirely, at the cost of the refresh story described above.
 
 Persistent chattiness between two services is usually evidence that the boundary is in the wrong place, so batching is the fix for the symptom and moving the boundary is the fix for the cause.
 
@@ -433,9 +408,9 @@ The result is a distributed data access layer, which reproduces the [anemic doma
 
 ## Interview talking points
 
-- **Lead with the trade, not the pattern.** Microservices exchange a codebase coordination problem for an infrastructure and operations problem; say why that trade is worth it here.
+- **Lead with the trade, not the pattern.** Microservices exchange a codebase coordination problem for an infrastructure and operations problem. Say why that trade is worth it here.
 - **Data ownership is the load-bearing constraint.** One store per service, no cross-service joins, no shared tables. Everything else follows.
-- **Name the consistency model.** Once writes span services you are eventually consistent, so state the window and how the workflow compensates ([saga](./09-saga.md)).
+- **Name the consistency model.** Once writes span services you are eventually consistent, so state the window and how the workflow compensates ([saga](./11-saga.md)).
 - **Sync for reads a user waits on, async for state changes across services**, with timeouts and circuit breakers on every remote call.
 - **Propose the modular monolith when boundaries are unclear.** Recognizing that microservices are premature is a stronger answer than adopting them by default.
 - **Watch for the distributed monolith.** If services deploy together or share a database, the decomposition has not happened yet.
