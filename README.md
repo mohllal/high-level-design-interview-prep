@@ -122,6 +122,10 @@ They are not a textbook. Each note focuses on what tends to come up in a design 
 - *Release It!* by Michael Nygard
 - *Site Reliability Engineering* by Google (free to read online)
 
+### Interactive practice
+
+- [System Designer](https://systemdesigner.io/) - Free browser game for practising system design by drawing an architecture and running a simulated day of traffic through it
+
 ## Contributing
 
 This repository reflects personal learning and interview preparation. It is primarily for personal use, learning and sharing knowledge, but suggestions and improvements are welcome through issues and pull requests.
